@@ -1,0 +1,11 @@
+[package]
+name = "quilkin-module-sys"
+license.workspace = true
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+
+
+[lints]
+workspace = true

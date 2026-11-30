@@ -1,0 +1,12 @@
+[package]
+name = "quilkin-module"
+license.workspace = true
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+quilkin-module-sys = { path = "../module-abi" }
+serde.workspace = true
+
+[lints]
+workspace = true

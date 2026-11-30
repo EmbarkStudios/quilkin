@@ -4125,6 +4125,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "quilkin-module"
+version = "2026.10.4"
+dependencies = [
+ "quilkin-module-sys",
+ "serde",
+]
+
+[[package]]
+name = "quilkin-module-sys"
+version = "2026.10.4"
+
+[[package]]
 name = "quilkin-proto"
 version = "2026.10.4"
 dependencies = [

@@ -207,7 +207,7 @@ members = [
     "crates/agones",
     "crates/corrosion",
     "crates/corrosion-tests",
-    "crates/macros",
+    "crates/macros", "crates/module", "crates/module-abi",
     "crates/proto-gen",
     "crates/quilkin-proto",
     "crates/system",
