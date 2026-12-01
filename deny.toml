@@ -25,9 +25,7 @@ all-features = true
 [advisories]
 unmaintained = 'workspace'
 yanked = 'deny'
-ignore = [
-    { id = "RUSTSEC-2026-0459", reason = "libsqlite3 vuln, will update eventually but I don't think it affects quilkin really" },
-]
+ignore = []
 
 [bans]
 deny = [
