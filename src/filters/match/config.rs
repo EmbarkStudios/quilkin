@@ -198,7 +198,7 @@ on_read:
                     metadata_key: "quilkin.dev/captured_bytes".into(),
                     branches: vec![Branch {
                         value: String::from("abc").into(),
-                        filter: crate::filters::Debug::as_filter_config(None).unwrap(),
+                        filter: crate::filters::Pass::as_filter_config(None).unwrap(),
                     }],
                     fallthrough: <_>::default(),
                 }),

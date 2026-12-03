@@ -143,14 +143,6 @@ where
         spawn_cleanup_task(Arc::downgrade(&map.0), poll_interval, map.0.clock.clone());
         map
     }
-
-    /// Returns the current time as the number of seconds relative to some initial
-    /// reference point (e.g `UNIX_EPOCH`), based on the clock implementation being used.
-    /// In tests, this will be driven by [`tokio::time`]
-    #[inline]
-    pub(crate) fn now_relative_secs(&self) -> u64 {
-        self.0.clock.now_relative_secs().unwrap_or_default()
-    }
 }
 
 #[allow(dead_code)]

@@ -353,7 +353,6 @@ impl Filter for FilterChain {
 #[cfg(test)]
 mod tests {
     use crate::{
-        filters::Debug,
         net::endpoint::Endpoint,
         test::{TestConfig, TestFilter, alloc_buffer},
     };
@@ -362,7 +361,7 @@ mod tests {
 
     #[test]
     fn from_config() {
-        let provider = Debug::factory();
+        let provider = crate::filters::Pass::factory();
 
         // everything is fine
         let filter_configs = [FilterConfig {
