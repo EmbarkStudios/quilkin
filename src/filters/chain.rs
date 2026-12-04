@@ -353,7 +353,6 @@ impl Filter for FilterChain {
 #[cfg(test)]
 mod tests {
     use crate::{
-        filters::Debug,
         net::endpoint::Endpoint,
         test::{TestConfig, TestFilter, alloc_buffer},
     };
@@ -362,13 +361,13 @@ mod tests {
 
     #[test]
     fn from_config() {
-        let provider = Debug::factory();
+        let provider = crate::filters::Pass::factory();
 
         // everything is fine
         let filter_configs = [FilterConfig {
             name: provider.name().into(),
             label: None,
-            config: Some(serde_json::Map::default().into()),
+            config: Default::default(),
         }];
 
         let chain = FilterChain::try_create(filter_configs).unwrap();

@@ -25,18 +25,10 @@ mod set;
 mod write;
 
 pub mod capture;
-pub mod concatenate;
-pub mod debug;
-pub mod decryptor;
 pub mod drop;
-pub mod firewall;
-pub mod game_protocol;
-pub mod load_balancer;
-pub mod local_rate_limit;
 pub mod r#match;
 pub mod metrics;
 pub mod pass;
-pub mod timestamp;
 pub mod token_router;
 
 /// Prelude containing all types and traits required to implement [`Filter`] and
@@ -53,22 +45,14 @@ pub mod prelude {
 pub use self::{
     capture::Capture,
     chain::FilterChain,
-    concatenate::Concatenate,
-    debug::Debug,
-    decryptor::Decryptor,
     drop::Drop,
     error::{ConvertProtoConfigError, CreationError, FilterError},
     factory::{CreateFilterArgs, DynFilterFactory, FilterFactory, FilterInstance},
-    firewall::Firewall,
-    game_protocol::GameProtocol,
-    load_balancer::LoadBalancer,
-    local_rate_limit::LocalRateLimit,
     r#match::Match,
     pass::Pass,
     read::ReadContext,
     registry::FilterRegistry,
     set::{FilterMap, FilterSet},
-    timestamp::Timestamp,
     token_router::{HashedTokenRouter, TokenRouter},
     write::WriteContext,
 };
@@ -83,20 +67,12 @@ use crate::config::filter::Filter as FilterConfig;
 #[enum_dispatch::enum_dispatch(Filter)]
 pub enum FilterKind {
     Capture,
-    Concatenate,
-    Debug,
-    Decryptor,
     Drop,
-    Firewall,
-    LoadBalancer,
-    LocalRateLimit,
     Pass,
     Match,
-    Timestamp,
     TokenRouter,
     HashedTokenRouter,
     TestFilter,
-    GameProtocol,
 }
 
 /// Statically safe version of [`Filter`], if you're writing a Rust filter, you

@@ -27,13 +27,8 @@ pub type FilterMap = std::collections::HashMap<&'static str, Arc<DynFilterFactor
 /// A set of filters to be registered with a [`FilterRegistry`].
 ///
 /// Current default filters:
-/// - [`debug`][filters::debug]
-/// - [`local_rate_limit`][filters::local_rate_limit]
-/// - [`concatenate`][filters::concatenate]
-/// - [`load_balancer`][filters::load_balancer]
 /// - [`capture`][filters::capture]
 /// - [`token_router`][filters::token_router]
-/// - [`hashed_token_router`][filters::token_router]
 #[derive(Clone)]
 pub struct FilterSet(FilterMap);
 
@@ -45,16 +40,10 @@ impl FilterSet {
         Self::with(
             [
                 filters::Capture::factory(),
-                filters::Concatenate::factory(),
-                filters::Debug::factory(),
                 filters::Drop::factory(),
-                filters::Firewall::factory(),
                 filters::HashedTokenRouter::factory(),
-                filters::LoadBalancer::factory(),
-                filters::LocalRateLimit::factory(),
                 filters::Match::factory(),
                 filters::Pass::factory(),
-                filters::Timestamp::factory(),
                 filters::TokenRouter::factory(),
             ]
             .into_iter()

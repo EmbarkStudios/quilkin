@@ -15,7 +15,7 @@
  */
 
 use once_cell::sync::Lazy;
-use prometheus::{HistogramVec, IntCounterVec};
+use prometheus::IntCounterVec;
 
 use crate::metrics::{Direction, registry};
 
@@ -38,36 +38,4 @@ pub(crate) fn counter(
     });
 
     COUNTERS.with_label_values(&[id, label, help, direction.label()])
-}
-
-pub(crate) fn histogram(
-    id: &str,
-    label: &str,
-    help: &str,
-    direction: Direction,
-    metadata: &[&str],
-) -> prometheus::Histogram {
-    debug_assert!(
-        metadata.len() <= 1,
-        "shared metadata exceeds current label cardinality"
-    );
-    static HISTOGRAMS: Lazy<HistogramVec> = Lazy::new(|| {
-        prometheus::register_histogram_vec_with_registry! {
-            prometheus::histogram_opts! {
-                "filter_histogram",
-                "generic filter histogram, see help label for more specific info",
-            },
-            &["id", "label", "help", Direction::LABEL, "shared_metadata_1"],
-            registry(),
-        }
-        .unwrap()
-    });
-
-    HISTOGRAMS.with_label_values(&[
-        id,
-        label,
-        help,
-        direction.label(),
-        metadata.first().copied().unwrap_or_default(),
-    ])
 }
