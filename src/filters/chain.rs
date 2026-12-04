@@ -367,7 +367,7 @@ mod tests {
         let filter_configs = [FilterConfig {
             name: provider.name().into(),
             label: None,
-            config: Some(serde_json::Map::default().into()),
+            config: Default::default(),
         }];
 
         let chain = FilterChain::try_create(filter_configs).unwrap();

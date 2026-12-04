@@ -186,7 +186,7 @@ on_read:
     metadataKey: quilkin.dev/captured_bytes
     branches:
         - value: abc
-          name: quilkin.filters.debug.v1alpha1.Debug
+          name: quilkin.filters.capture.v1alpha1.Capture
         ";
 
         let config = serde_yaml::from_str::<Config>(matches_yaml).unwrap();
@@ -198,7 +198,7 @@ on_read:
                     metadata_key: "quilkin.dev/captured_bytes".into(),
                     branches: vec![Branch {
                         value: String::from("abc").into(),
-                        filter: crate::filters::Pass::as_filter_config(None).unwrap(),
+                        filter: crate::filters::Capture::as_filter_config(None).unwrap(),
                     }],
                     fallthrough: <_>::default(),
                 }),
