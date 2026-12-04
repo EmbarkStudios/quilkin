@@ -700,7 +700,7 @@ impl EndpointSet {
 pub struct ClusterMap<S = gxhash::GxBuildHasher> {
     map: DashMap<Option<Locality>, EndpointSet, S>,
     localities: DashMap<Option<Locality>, Option<std::net::IpAddr>>,
-    token_map: DashMap<u64, BTreeSet<Destination>>,
+    token_map: DashMap<u64, Destination>,
     num_endpoints: AtomicUsize,
     version: AtomicU64,
 }
@@ -1133,10 +1133,8 @@ where
         self.do_remove_locality(locality)
     }
 
-    pub fn destinations_for_token(&self, token: Token, destinations: &mut Vec<Destination>) {
-        if let Some(ma) = self.token_map.get(&token.0) {
-            destinations.extend(ma.value().iter().cloned());
-        }
+    pub fn destination_for_token(&self, token: Token, destination: &mut Option<Destination>) {
+        destination = self.token_map.get(&token.0).map(|ent| ent.value().clone());
     }
 
     /// Every endpoint, paired with the cluster it belongs to.

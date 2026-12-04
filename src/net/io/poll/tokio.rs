@@ -225,8 +225,6 @@ fn spawn_poll_listener_impl(
             }
         }
 
-        let mut destinations = Vec::with_capacity(1);
-
         loop {
             // One byte over the limit, so a filled buffer means the kernel
             // truncated, which `recv_from` doesn't otherwise report
@@ -268,7 +266,6 @@ fn spawn_poll_listener_impl(
                                 worker_id,
                                 &config,
                                 &sessions,
-                                &mut destinations,
                             );
                         }
                         Err(error) => {

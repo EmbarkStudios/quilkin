@@ -56,9 +56,10 @@ impl Filter for TokenRouter {
             Some(metadata::Value::Bytes(token)) => {
                 let tok = crate::net::cluster::Token::new(token);
 
-                ctx.endpoints.destinations_for_token(tok, ctx.destinations);
+                ctx.endpoints
+                    .destination_for_token(tok, &mut ctx.destination);
 
-                if ctx.destinations.is_empty() {
+                if ctx.destination.is_none() {
                     Err(FilterError::TokenRouter(RouterError::NoEndpointMatch {
                         token: token.clone(),
                     }))

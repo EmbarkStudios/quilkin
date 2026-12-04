@@ -209,7 +209,6 @@ pub struct State {
     /// or servers (upstream)
     pub external_port: NetworkU16,
     pub qcmp_port: NetworkU16,
-    pub destinations: Vec<crate::net::Destination>,
     pub addr_to_asn: AsnCache,
     pub sessions: Arc<SessionState>,
     /// Per worker, as workers share no state
@@ -786,13 +785,12 @@ fn process_client_packet(
         return Err((PipelineError::DisallowedSourceIP(ip), packet.buffer));
     }
 
-    let mut ctx =
-        filters::ReadContext::new(cm, source_addr.into(), packet, &mut state.destinations);
+    let mut ctx = filters::ReadContext::new(cm, source_addr.into(), packet);
 
     let result = filters.read(&mut ctx);
     let mut packet = filtered(result, ctx.contents)?;
 
-    let Some(dest_addr) = state.destinations.pop() else {
+    let Some(dest_addr) = ctx.destination.take() else {
         return Ok(Some(packet.buffer));
     };
 
@@ -805,51 +803,6 @@ fn process_client_packet(
     let data_length = data.len();
 
     let eth = packet.headers.eth.swapped();
-
-    // If we have more than 1 destination we need to clone the packet data to
-    // a new packet for each destination, only modifying the headers
-    if !state.destinations.is_empty() {
-        while let Some(daddr) = state.destinations.pop() {
-            let Ok(dest_addr) = daddr.address.to_socket_addr() else {
-                continue;
-            };
-            let cluster = daddr.cluster_label();
-            let (source, asn, ips) = state.session(source_addr, dest_addr, cluster);
-
-            let mut headers = UdpHeaders {
-                eth,
-                ip: ips.with_header(&packet.headers.ip),
-                udp: UdpHdr {
-                    source,
-                    destination: dest_addr.port().into(),
-                    check: 0,
-                    length: NetworkU16(0),
-                },
-                headers: (0..0).into(), // This is corrected in fill_packet
-                data: packet.headers.data,
-            };
-
-            // SAFETY: the umem outlives the frame
-            let mut new_packet = unsafe {
-                let Some(new_packet) = umem.alloc() else {
-                    continue;
-                };
-                new_packet
-            };
-
-            let res = fill_packet(&mut headers, data, data_checksum, &mut new_packet);
-            push_packet(
-                metrics::Direction::Read,
-                new_packet,
-                asn,
-                cluster,
-                data_length,
-                res,
-                tx_slab,
-                umem,
-            );
-        }
-    }
 
     let cluster = dest_addr.cluster_label();
     let Ok(dest_addr) = dest_addr.address.to_socket_addr() else {

@@ -198,12 +198,10 @@ mod tests {
         let endpoints = crate::net::cluster::ClusterMap::new_default(
             [Endpoint::new("127.0.0.1:81".parse().unwrap())].into(),
         );
-        let mut dest = Vec::new();
         let mut ctx = ReadContext::new(
             &endpoints,
             ([127, 0, 0, 1], 7000).into(),
             alloc_buffer(contents),
-            &mut dest,
         );
         ctx.metadata.insert(key, "abc".into());
 
@@ -214,12 +212,10 @@ mod tests {
         let endpoints = crate::net::cluster::ClusterMap::new_default(
             [Endpoint::new("127.0.0.1:81".parse().unwrap())].into(),
         );
-        let mut dest = Vec::new();
         let mut ctx = ReadContext::new(
             &endpoints,
             ([127, 0, 0, 1], 7000).into(),
             alloc_buffer(contents),
-            &mut dest,
         );
         ctx.metadata.insert(key, "xyz".into());
 
