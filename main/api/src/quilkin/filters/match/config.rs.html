@@ -186,7 +186,7 @@
 <a href=#186 id=186 data-nosnippet>186</a>    metadataKey: quilkin.dev/captured_bytes
 <a href=#187 id=187 data-nosnippet>187</a>    branches:
 <a href=#188 id=188 data-nosnippet>188</a>        - value: abc
-<a href=#189 id=189 data-nosnippet>189</a>          name: quilkin.filters.debug.v1alpha1.Debug
+<a href=#189 id=189 data-nosnippet>189</a>          name: quilkin.filters.capture.v1alpha1.Capture
 <a href=#190 id=190 data-nosnippet>190</a>        "</span>;
 <a href=#191 id=191 data-nosnippet>191</a>
 <a href=#192 id=192 data-nosnippet>192</a>        <span class="kw">let </span>config = serde_yaml::from_str::&lt;Config&gt;(matches_yaml).unwrap();
@@ -198,7 +198,7 @@
 <a href=#198 id=198 data-nosnippet>198</a>                    metadata_key: <span class="string">"quilkin.dev/captured_bytes"</span>.into(),
 <a href=#199 id=199 data-nosnippet>199</a>                    branches: <span class="macro">vec!</span>[Branch {
 <a href=#200 id=200 data-nosnippet>200</a>                        value: String::from(<span class="string">"abc"</span>).into(),
-<a href=#201 id=201 data-nosnippet>201</a>                        filter: <span class="kw">crate</span>::filters::Debug::as_filter_config(<span class="prelude-val">None</span>).unwrap(),
+<a href=#201 id=201 data-nosnippet>201</a>                        filter: <span class="kw">crate</span>::filters::Capture::as_filter_config(<span class="prelude-val">None</span>).unwrap(),
 <a href=#202 id=202 data-nosnippet>202</a>                    }],
 <a href=#203 id=203 data-nosnippet>203</a>                    fallthrough: &lt;<span class="kw">_</span>&gt;::default(),
 <a href=#204 id=204 data-nosnippet>204</a>                }),
