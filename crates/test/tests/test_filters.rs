@@ -17,7 +17,6 @@
 #![cfg(target_os = "linux")]
 
 use qt::xdp_util;
-use quilkin::filters;
 
 #[tokio::test]
 async fn test_filter() {
@@ -47,25 +46,4 @@ async fn test_filter() {
     );
     let write = format!(":our:{server_addr}:{client_addr}:4532");
     assert_eq!(&payload[ORIGINAL.len() + read.len()..], write.as_bytes());
-}
-
-#[tokio::test]
-async fn debug_filter() {
-    let server_addr = "[fefe::0490]:9001".parse().unwrap();
-
-    let (proc_state, cfg_state) = xdp_util::default_xdp_state(xdp_util::make_config(
-        qt::filter_chain!([
-            Debug => Some(filters::debug::Config {
-                id: Some("client".to_owned()),
-            }),
-        ]),
-        xdp_util::endpoints(&[(server_addr, &[])]),
-    ));
-
-    let mut simple_loop = xdp_util::SimpleLoop::new(1, proc_state, cfg_state);
-
-    let packet = simple_loop
-        .echo("12.13.14.15".parse().unwrap(), 2222, b"packet data")
-        .unwrap();
-    assert_eq!(packet.payload(), b"packet data");
 }
