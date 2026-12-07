@@ -25,19 +25,24 @@ trace_test!(server, {
     let client = sb.client();
 
     client.send_to(msg.as_bytes(), addr).await.unwrap();
+
+    // Previously we would send to both, but now we only go to 1, whichever is "first", which we could, but don't, control
+    // so we just wait on both and get the first
     assert_eq!(
         msg,
-        sb.timeout(RECV_TIMEOUT, server1_rx.recv())
-            .await
-            .0
-            .expect("should get a packet")
-    );
-    assert_eq!(
-        msg,
-        sb.timeout(RECV_TIMEOUT, server2_rx.recv())
-            .await
-            .0
-            .expect("should get a packet")
+        sb.timeout(RECV_TIMEOUT, async {
+            tokio::select! {
+                msg = server1_rx.recv() => {
+                    msg
+                }
+                msg = server2_rx.recv() => {
+                    msg
+                }
+            }
+        })
+        .await
+        .0
+        .expect("should get a packet")
     );
 });
 

@@ -15,7 +15,7 @@ use quilkin::{
     time::UtcTimestamp,
 };
 use std::{
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddrV6},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddrV4, SocketAddrV6},
     sync::Arc,
 };
 
@@ -356,98 +356,6 @@ async fn packet_manipulation() {
             umem.free_packet(server_packet);
         }
     }
-}
-
-/// Ensures that client packets can get routed to multiple servers
-#[tokio::test]
-async fn multiple_servers() {
-    const PROXY: SocketAddrV6 =
-        SocketAddrV6::new(Ipv6Addr::new(2, 2, 2, 2, 2, 2, 2, 2), 7777, 0, 0);
-    const CLIENT: SocketAddrV6 =
-        SocketAddrV6::new(Ipv6Addr::new(5, 5, 5, 5, 5, 5, 5, 5), 8888, 0, 0);
-
-    const COUNT: usize = 32;
-
-    let mut servers: Vec<SocketAddr> = (0..COUNT as u16)
-        .map(|i| {
-            if i % 2 == 0 {
-                (Ipv6Addr::new(i, i, i, i, i, i, i, i), 1000 + i).into()
-            } else {
-                (Ipv4Addr::from_bits(i as u32), 2000 + i).into()
-            }
-        })
-        .collect();
-    let tok = [0xf1u8];
-
-    let mut cfg_state = make_config(
-        qt::filter_chain!([
-            Capture => filters::capture::Config::with_strategy(filters::capture::Prefix {
-                size: 1,
-                remove: false,
-            }),
-            TokenRouter => None,
-        ]),
-        endpoints(
-            servers
-                .iter()
-                .map(|a| (*a, &tok[..]))
-                .collect::<Vec<_>>()
-                .as_slice(),
-        ),
-    );
-
-    let mut state = process::State {
-        external_port: PROXY.port().into(),
-        qcmp_port: 0.into(),
-        qcmp_responder: quilkin::codec::qcmp::Responder::new(0),
-        addr_to_asn: Default::default(),
-        sessions: Arc::new(Default::default()),
-        local_ipv4: Ipv4Addr::from_bits(0),
-        local_ipv6: *PROXY.ip(),
-        last_receive: UtcTimestamp::now(),
-    };
-
-    let mut umem = xdp::Umem::map(
-        xdp::umem::UmemCfgBuilder {
-            frame_size: xdp::umem::FrameSize::TwoK,
-            head_room: 20,
-            frame_count: COUNT as u32,
-            ..Default::default()
-        }
-        .build()
-        .unwrap(),
-    )
-    .unwrap();
-
-    let mut rx_slab = HeapSlab::with_capacity(1);
-    let mut tx_slab = HeapSlab::with_capacity(COUNT);
-
-    let mut client_packet = unsafe { umem.alloc().unwrap() };
-
-    etherparse::PacketBuilder::ethernet2([3, 3, 3, 3, 3, 3], [4, 4, 4, 4, 4, 4])
-        .ipv6(CLIENT.ip().octets(), PROXY.ip().octets(), 64)
-        .udp(CLIENT.port(), PROXY.port())
-        .write(&mut client_packet, &tok)
-        .unwrap();
-
-    rx_slab.push_front(client_packet);
-    process::process_packets(
-        &mut rx_slab,
-        &mut umem,
-        &mut tx_slab,
-        &mut cfg_state,
-        &mut state,
-    );
-
-    while let Some(sp) = tx_slab.pop_back() {
-        let udp = UdpHeaders::parse_packet(&sp).unwrap().unwrap();
-
-        let dip = udp.destination_address().ip();
-
-        servers.remove(servers.iter().position(|s| s.ip() == dip).unwrap());
-    }
-
-    assert!(servers.is_empty());
 }
 
 /// Ensures that surpassing the session limits doesn't completely break
