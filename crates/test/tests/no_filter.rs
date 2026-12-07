@@ -37,21 +37,10 @@ async fn echo() {
 
     let packets = simple_loop.process_multi::<4>(client);
 
-    let mut servers = vec![server_one, server_two];
-
     let packet = packets[0].as_ref().expect("expected a first packet");
-    let pos = servers
-        .iter()
-        .position(|sa| sa == &packet.udp_headers.destination_address())
-        .expect("failed to find server");
-    servers.remove(pos);
-    let packet = packets[1].as_ref().expect("expected a second packet");
-    let pos = servers
-        .iter()
-        .position(|sa| sa == &packet.udp_headers.destination_address())
-        .expect("failed to find server");
-    servers.remove(pos);
+    assert_eq!(packet.udp_headers.destination_address(), server_one);
 
-    assert!(servers.is_empty());
-    assert!(packets[2].is_none() && packets[3].is_none());
+    for packet in &packets[1..] {
+        assert!(packet.is_none());
+    }
 }
