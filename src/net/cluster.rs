@@ -1375,14 +1375,13 @@ where
     fn from(map: DashMap<Option<Locality>, EndpointSet, S>) -> Self {
         let num_endpoints = AtomicUsize::new(map.iter().map(|kv| kv.value().len()).sum());
 
-        let token_map = DashMap::<u64, BTreeSet<Destination>>::default();
+        let token_map = DashMap::<u64, Destination>::default();
         let localities = DashMap::default();
         for es in &map {
             for (token_hash, addrs) in &es.value().token_map {
                 token_map.insert(
                     *token_hash,
-                    addrs
-                        .iter()
+                    addr.iter()
                         .map(|address| Destination::new(address.clone(), es.key().clone()))
                         .collect(),
                 );
