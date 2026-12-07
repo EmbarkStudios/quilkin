@@ -73,7 +73,7 @@ async fn server_subscriptions() {
     pool.transaction(states.iter()).await;
     states.clear();
 
-    let (sh, mut srx) = pool.subscribe_new("SELECT endpoint,icao,tokens FROM servers");
+    let (sh, mut srx) = pool.subscribe_new("SELECT endpoint,icao,token FROM servers");
 
     assert!(matches!(
         srx.recv().await.unwrap(),
@@ -232,7 +232,7 @@ async fn server_subscriptions() {
     pool.remove_handle(sh).await;
 
     {
-        let (handle, mut srx) = pool.subscribe_new("SELECT endpoint,icao,tokens FROM servers");
+        let (handle, mut srx) = pool.subscribe_new("SELECT endpoint,icao,token FROM servers");
         assert!(matches!(
             srx.recv().await.unwrap(),
             read::QueryEvent::Columns(_)
@@ -286,7 +286,7 @@ async fn server_subscriptions() {
     pool.transaction(states.iter()).await;
     states.clear();
 
-    let (handle, mut srx) = pool.subscribe_new("SELECT endpoint,icao,tokens FROM servers");
+    let (handle, mut srx) = pool.subscribe_new("SELECT endpoint,icao,token FROM servers");
     assert!(matches!(
         srx.recv().await.unwrap(),
         read::QueryEvent::Columns(_)
@@ -354,7 +354,7 @@ qt::trace_test!(
     // We always get a state of the world first, in our case the DB is empty
     corrosion_tests::assert_sub_event_eq::<ServerRow>(
         &mut rx,
-        &TypedQueryEvent::Columns(vec!["endpoint".into(), "icao".into(), "tokens".into()]),
+        &TypedQueryEvent::Columns(vec!["endpoint".into(), "icao".into(), "token".into()]),
     )
     .await;
     corrosion_tests::assert_sub_event_eq::<ServerRow>(
@@ -530,7 +530,7 @@ async fn multiple_subs() {
         assert_all(TypedQueryEvent::Columns(vec![
             "endpoint".into(),
             "icao".into(),
-            "tokens".into(),
+            "token".into(),
         ]))
         .await;
         assert_all(TypedQueryEvent::EndOfQuery {

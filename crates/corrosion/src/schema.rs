@@ -35,7 +35,7 @@ CREATE TABLE node (
     -- elements in each coordinate vector; 0 until the node has solved one. A
     -- reader MUST skip a row whose dim differs from its own
     dim int not null default 0,
-    -- base64 of dim little endian f64s, as servers.tokens does for binary
+    -- base64 of dim little endian f64s, as servers.token does for binary
     outgoing text,
     incoming text,
     -- the solve round the vectors came from, increasing per node

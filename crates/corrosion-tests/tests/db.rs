@@ -196,7 +196,7 @@ async fn updates_servers() {
     let only_row = async || {
         let conn = sp.read().await.unwrap();
         let statement = conn
-            .prepare("SELECT endpoint,icao,tokens FROM servers WHERE rowid = 1")
+            .prepare("SELECT endpoint,icao,token FROM servers WHERE rowid = 1")
             .unwrap();
         ct::query_to_string(statement, |sql, row| {
             row.add_cell(Cell::new(
