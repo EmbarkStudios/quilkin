@@ -13,7 +13,7 @@ impl std::ops::Deref for Token {
 
 impl std::fmt::Debug for Token {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", &self.encode())
+        write!(f, "{}", self.encode())
     }
 }
 
