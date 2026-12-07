@@ -38,7 +38,7 @@ struct GameServerBuilder {
     name: Option<String>,
     namespace: Option<String>,
     uid: Option<String>,
-    tokens: Option<quilkin_types::TokenSet>,
+    token: Option<quilkin_types::Token>,
     address: String,
 }
 
@@ -48,7 +48,7 @@ impl GameServerBuilder {
             name: Some(format!("gs-{}", id)),
             namespace: Some("test".to_string()),
             uid: Some(uuid::Uuid::from_u128(id as u128).to_string()),
-            tokens: Some((id..id + 5).map(|i| vec![i as u8; i as usize]).collect()),
+            token: Some((id as u32).to_le_bytes().into()),
             address: std::net::Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, id).to_string(),
         }
     }
@@ -65,10 +65,10 @@ impl GameServerBuilder {
 
     fn build(self) -> GameServer {
         let mut annotations = std::collections::BTreeMap::new();
-        if let Some(tokens) = self.tokens {
+        if let Some(tokens) = self.token {
             annotations.insert(
                 agones::QUILKIN_TOKEN_LABEL.to_string(),
-                tokens.serialize_to_string(),
+                tokens.encode().to_string(),
             );
         };
         GameServer {
@@ -473,7 +473,7 @@ fn accumulates_mutations() {
                 address: std::net::Ipv4Addr::from_bits(i as u32).into(),
                 port: i as u16,
             },
-            (0..i).map(|i| vec![i as u8; i as usize]).collect(),
+            vec![i as u8; i as usize].into(),
         );
     }
 
@@ -490,7 +490,7 @@ fn accumulates_mutations() {
                 address: std::net::Ipv4Addr::from_bits(i as u32).into(),
                 port: i as u16,
             },
-            std::iter::once(vec![i as u8; 3]).collect(),
+            [i as u8; 3].into(),
         );
     }
 
@@ -723,7 +723,7 @@ async fn applies_changes() {
                     address: std::net::Ipv4Addr::from_bits(i as u32).into(),
                     port: i as u16,
                 },
-                std::iter::once(vec![i as u8; 3]).collect(),
+                [i as u8; 3].into(),
             );
         }
     })
@@ -739,7 +739,7 @@ async fn applies_changes() {
                         address: std::net::Ipv4Addr::from_bits(i as u32).into(),
                         port: i as u16,
                     },
-                    std::iter::once(vec![i as u8; 4]).collect(),
+                    [i as u8; 4].into(),
                 );
             } else {
                 mutator.remove_server(uuid::Uuid::from_u128(i as _));
@@ -758,7 +758,7 @@ async fn applies_changes() {
                         address: std::net::Ipv4Addr::from_bits(i as u32).into(),
                         port: i as u16,
                     },
-                    std::iter::once(vec![i as u8; 4]).collect(),
+                    [i as u8; 4].into(),
                 );
             }
         }
@@ -785,7 +785,7 @@ async fn applies_changes() {
                         address: std::net::Ipv4Addr::from_bits(i as u32).into(),
                         port: i as u16,
                     },
-                    std::iter::once(vec![i as u8; 4]).collect(),
+                    [i as u8; 4].into(),
                 );
             }
         })

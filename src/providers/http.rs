@@ -273,7 +273,7 @@ mod tests {
         let ep1 = Endpoint::with_metadata(
             addr.clone(),
             crate::net::endpoint::Metadata {
-                tokens: [b"token_a".to_vec()].into(),
+                token: b"token_a".into(),
             },
         );
         server
@@ -286,7 +286,7 @@ mod tests {
         let ep2 = Endpoint::with_metadata(
             addr,
             crate::net::endpoint::Metadata {
-                tokens: [b"token_b".to_vec()].into(),
+                token: b"token_b".into(),
             },
         );
         server
@@ -297,7 +297,7 @@ mod tests {
 
         let body: Vec<Endpoint> = server.get("/endpoints").await.json();
         assert_eq!(body.len(), 1, "upsert should not duplicate the endpoint");
-        assert_eq!(body[0].metadata.known.tokens, ep2.metadata.known.tokens);
+        assert_eq!(body[0].metadata.known.token, ep2.metadata.known.token);
     }
 
     #[tokio::test]

@@ -1,6 +1,6 @@
 use super::*;
 use corrosion::persistent::{self, client, proto::v1};
-use quilkin_types::{Endpoint, IcaoCode, TokenSet};
+use quilkin_types::{Endpoint, IcaoCode, Token};
 use std::{collections::BTreeMap, sync::Arc};
 use tokio::sync::{broadcast, mpsc};
 
@@ -72,10 +72,10 @@ impl ServerMutator {
     /// Upserts the server, updating it if it already exists and 1 or more details
     /// differ from the current state, or adding it if it doesn't exist
     #[inline]
-    pub fn upsert_server(&self, id: uuid::Uuid, endpoint: Endpoint, ts: TokenSet) {
+    pub fn upsert_server(&self, id: uuid::Uuid, endpoint: Endpoint, tok: Token) {
         match self.state.servers.entry(id) {
             dashmap::Entry::Vacant(ve) => {
-                ve.insert((endpoint, ts));
+                ve.insert((endpoint, tok));
                 self.send(Mutation::Upsert(id));
             }
             dashmap::Entry::Occupied(mut oc) => {
@@ -86,12 +86,12 @@ impl ServerMutator {
                 if v.0 != endpoint {
                     tracing::warn!(%id, old = %v.0, new = %endpoint, "uuid endpoint has changed, replacing the endpoint");
                     self.send(Mutation::Remove(std::mem::replace(&mut v.0, endpoint)));
-                    v.1 = ts;
+                    v.1 = tok;
                     self.send(Mutation::Upsert(id));
-                } else if v.1 == ts {
-                    tracing::debug!(%id, %endpoint, "ignoring server upsert, token set is the same");
+                } else if v.1 == tok {
+                    tracing::debug!(%id, %endpoint, "ignoring server upsert, token is the same");
                 } else {
-                    v.1 = ts;
+                    v.1 = tok;
                     self.send(Mutation::Update(id));
                 }
             }
@@ -104,7 +104,7 @@ impl ServerMutator {
     /// is essentially a full state reset, so this can both add, update, and
     /// delete servers
     #[inline]
-    pub fn replace(&self, set: BTreeMap<uuid::Uuid, (Endpoint, TokenSet)>) {
+    pub fn replace(&self, set: BTreeMap<uuid::Uuid, (Endpoint, Token)>) {
         // Remove servers that aren't part of the replacement set
         let mut to_remove = Vec::new();
         for entry in self.state.servers.iter() {
@@ -167,7 +167,7 @@ impl Accumulator {
                     self.upserts.push(v1::ServerUpsert {
                         endpoint: server.0.clone(),
                         icao: self.icao,
-                        tokens: server.1.clone(),
+                        token: server.1.clone(),
                     });
                 }
             }
@@ -175,7 +175,7 @@ impl Accumulator {
                 if let Some(server) = state.servers.get(&id) {
                     self.updates.push(v1::ServerUpdate {
                         endpoint: server.0.clone(),
-                        tokens: Some(server.1.clone()),
+                        token: Some(server.1.clone()),
                         icao: None,
                     });
                 }
@@ -206,13 +206,13 @@ impl Accumulator {
 
 #[derive(Default)]
 pub struct LocalState {
-    servers: dashmap::DashMap<uuid::Uuid, (Endpoint, TokenSet)>,
+    servers: dashmap::DashMap<uuid::Uuid, (Endpoint, Token)>,
 }
 
 impl LocalState {
-    /// For testing, converts the current state to and endpoint -> tokenset map
+    /// For testing, converts the current state to an endpoint -> token map
     #[inline]
-    pub fn to_map(&self) -> BTreeMap<Endpoint, TokenSet> {
+    pub fn to_map(&self) -> BTreeMap<Endpoint, Token> {
         self.servers
             .iter()
             .map(|srv| (srv.0.clone(), srv.1.clone()))
@@ -276,7 +276,7 @@ impl Pusher {
             upserts.push(v1::ServerUpsert {
                 endpoint: entry.0.clone(),
                 icao,
-                tokens: entry.1.clone(),
+                token: entry.1.clone(),
             });
         }
 

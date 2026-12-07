@@ -91,7 +91,6 @@ fn bench_pipeline(c: &mut Criterion) {
         let payload = vec![0u8; size];
         group.throughput(Throughput::Bytes(size as u64));
         group.bench_with_input(BenchmarkId::from_parameter(size), &payload, |b, payload| {
-            let mut destinations = Vec::with_capacity(1);
             b.iter_batched(
                 || BytesMut::from(payload.as_slice()),
                 |buf| {
@@ -100,9 +99,7 @@ fn bench_pipeline(c: &mut Criterion) {
                         source,
                         &config,
                         &filter_chain,
-                        &mut destinations,
                     );
-                    destinations.clear();
                 },
                 BatchSize::SmallInput,
             );

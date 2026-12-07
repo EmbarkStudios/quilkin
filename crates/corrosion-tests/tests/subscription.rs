@@ -8,7 +8,7 @@ use corrosion::{
     },
 };
 use corrosion_tests::TestSubsDb;
-use quilkin_types::{Endpoint, IcaoCode, TokenSet};
+use quilkin_types::{Endpoint, IcaoCode, Token};
 use std::{
     collections::BTreeMap,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
@@ -19,7 +19,7 @@ use tokio_stream::StreamExt;
 #[derive(PartialEq, Debug, Clone)]
 struct Server {
     icao: IcaoCode,
-    tokens: TokenSet,
+    token: Token,
 }
 
 /// Tests subscriptions to server notifications work properly
@@ -40,21 +40,21 @@ async fn server_subscriptions() {
             Endpoint::new(IpAddr::V4(Ipv4Addr::from_bits(i)).into(), 7777),
             Server {
                 icao,
-                tokens: [[i as u8]].into(),
+                token: [i as u8].into(),
             },
         );
         server_set.insert(
             Endpoint::new(format!("host.{}.example", i + 1).into(), 7777),
             Server {
                 icao,
-                tokens: [[(i + 1) as u8]].into(),
+                token: [(i + 1) as u8].into(),
             },
         );
         server_set.insert(
             Endpoint::new(IpAddr::V6(Ipv6Addr::from_bits((i + 2) as _)).into(), 7777),
             Server {
                 icao,
-                tokens: [[(i + 2) as u8]].into(),
+                token: [(i + 2) as u8].into(),
             },
         );
     }
@@ -66,7 +66,7 @@ async fn server_subscriptions() {
         let mut s = write::Server::for_peer(peer, &mut states);
 
         for (ep, srv) in &server_set {
-            s.upsert(ep, srv.icao, &srv.tokens);
+            s.upsert(ep, srv.icao, &srv.token);
         }
     }
 
@@ -93,7 +93,7 @@ async fn server_subscriptions() {
                             server.endpoint,
                             Server {
                                 icao: server.icao,
-                                tokens: server.tokens,
+                                token: server.token,
                             }
                         )
                         .is_none()
@@ -117,11 +117,11 @@ async fn server_subscriptions() {
             key.clone(),
             Server {
                 icao: IcaoCode::new_testing([b'Z'; 4]),
-                tokens: [[9; 4]].into(),
+                token: [9; 4].into(),
             },
         );
         let srv = server_set.get(&key).unwrap();
-        s.upsert(&key, srv.icao, &srv.tokens);
+        s.upsert(&key, srv.icao, &srv.token);
     }
 
     pool.transaction(states.iter()).await;
@@ -136,7 +136,7 @@ async fn server_subscriptions() {
                 ns.endpoint,
                 Server {
                     icao: ns.icao,
-                    tokens: ns.tokens,
+                    token: ns.token,
                 },
             );
 
@@ -175,7 +175,7 @@ async fn server_subscriptions() {
                             ns.endpoint,
                             Server {
                                 icao: ns.icao,
-                                tokens: ns.tokens,
+                                token: ns.token,
                             },
                         )
                         .is_some()
@@ -251,7 +251,7 @@ async fn server_subscriptions() {
                                 server.endpoint,
                                 Server {
                                     icao: server.icao,
-                                    tokens: server.tokens,
+                                    token: server.token,
                                 }
                             )
                             .is_none()
@@ -305,7 +305,7 @@ async fn server_subscriptions() {
                             server.endpoint,
                             Server {
                                 icao: server.icao,
-                                tokens: server.tokens,
+                                token: server.token,
                             }
                         )
                         .is_none()
@@ -373,7 +373,7 @@ qt::trace_test!(
     let key = Endpoint::new(Ipv4Addr::new(1, 2, 3, 4).into(), 7777);
     let icao = IcaoCode::new_testing([b'T'; 4]);
     let new_icao = IcaoCode::new_testing([b'N'; 4]);
-    let tokens = TokenSet::from([[8; 8]]);
+    let token: Token = [8; 8].into();
 
     for _ in 0..5 {
         // Insert
@@ -385,11 +385,11 @@ qt::trace_test!(
                     key.clone(),
                     Server {
                         icao,
-                        tokens: tokens.clone(),
+                        token: token.clone(),
                     },
                 );
                 let srv = server_set.get(&key).unwrap();
-                s.upsert(&key, srv.icao, &srv.tokens);
+                s.upsert(&key, srv.icao, &srv.token);
             }
 
             pool.broadcast_changes(&mut states).await;
@@ -403,7 +403,7 @@ qt::trace_test!(
                     ServerRow {
                         icao,
                         endpoint: key.clone(),
-                        tokens: tokens.clone(),
+                        token: token.clone(),
                     },
                     cur_cid.into(),
                 ),
@@ -431,7 +431,7 @@ qt::trace_test!(
                     ServerRow {
                         icao: new_icao,
                         endpoint: key.clone(),
-                        tokens: tokens.clone(),
+                        token: token.clone(),
                     },
                     cur_cid.into(),
                 ),
@@ -459,7 +459,7 @@ qt::trace_test!(
                     ServerRow {
                         icao: new_icao,
                         endpoint: key.clone(),
-                        tokens: tokens.clone(),
+                        token: token.clone(),
                     },
                     cur_cid.into(),
                 ),
@@ -546,7 +546,7 @@ async fn multiple_subs() {
         let key = Endpoint::new(Ipv4Addr::new(1, 2, 3, 4).into(), 7777);
         let icao = IcaoCode::new_testing([b'T'; 4]);
         let new_icao = IcaoCode::new_testing([b'N'; 4]);
-        let tokens = TokenSet::from([[8; 8]]);
+        let token: Token = [8; 8].into();
 
         for _ in 0..10 {
             // Insert
@@ -558,11 +558,11 @@ async fn multiple_subs() {
                         key.clone(),
                         Server {
                             icao,
-                            tokens: tokens.clone(),
+                            token: token.clone(),
                         },
                     );
                     let srv = server_set.get(&key).unwrap();
-                    s.upsert(&key, srv.icao, &srv.tokens);
+                    s.upsert(&key, srv.icao, &srv.token);
                 }
 
                 pool.broadcast_changes(&mut states).await;
@@ -574,7 +574,7 @@ async fn multiple_subs() {
                     ServerRow {
                         icao,
                         endpoint: key.clone(),
-                        tokens: tokens.clone(),
+                        token: token.clone(),
                     },
                     cur_cid.into(),
                 ))
@@ -599,7 +599,7 @@ async fn multiple_subs() {
                     ServerRow {
                         icao: new_icao,
                         endpoint: key.clone(),
-                        tokens: tokens.clone(),
+                        token: token.clone(),
                     },
                     cur_cid.into(),
                 ))
@@ -624,7 +624,7 @@ async fn multiple_subs() {
                     ServerRow {
                         icao: new_icao,
                         endpoint: key.clone(),
-                        tokens: tokens.clone(),
+                        token: token.clone(),
                     },
                     cur_cid.into(),
                 ))

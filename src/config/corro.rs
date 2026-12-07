@@ -103,7 +103,7 @@ impl<'m> Bridge<'m> {
                         port: ep.address.port,
                     },
                     dc.icao_code,
-                    &ep.metadata.known.tokens,
+                    &ep.metadata.known.token,
                 );
             }
         }
@@ -217,8 +217,8 @@ impl<'m> Bridge<'m> {
                 stx.remove_deferred(&rm_srv);
             }
 
-            for (ep, ts) in up {
-                stx.upsert(&ep, icao, &ts);
+            for (ep, tok) in up {
+                stx.upsert(&ep, icao, &tok);
             }
         }
 

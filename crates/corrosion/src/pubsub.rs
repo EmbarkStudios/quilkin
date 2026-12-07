@@ -69,7 +69,7 @@ pub enum CatchUpError {
 
 pub type BodySender = mpsc::Sender<Bytes>;
 
-pub const SERVER_QUERY: &str = "SELECT endpoint,icao,tokens FROM servers";
+pub const SERVER_QUERY: &str = "SELECT endpoint,icao,token FROM servers";
 pub const DC_QUERY: &str = "SELECT ip,port,icao FROM dc";
 pub const FILTER_QUERY: &str = "SELECT filter FROM filter";
 pub const NODE_QUERY: &str =

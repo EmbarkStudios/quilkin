@@ -54,7 +54,7 @@ impl Filter for TokenRouter {
     fn read<P: PacketMut>(&self, ctx: &mut ReadContext<'_, P>) -> Result<(), FilterError> {
         match ctx.metadata.get(&self.config.metadata_key) {
             Some(metadata::Value::Bytes(token)) => {
-                let tok = crate::net::cluster::Token::new(token);
+                let tok = crate::net::cluster::TokenHash::new(token);
 
                 ctx.endpoints
                     .destination_for_token(tok, &mut ctx.destination);
@@ -268,8 +268,7 @@ mod tests {
             }
             .into(),
         );
-        let mut dest = Vec::new();
-        with_ctx(&mut dest, |mut ctx| {
+        with_ctx(|mut ctx| {
             ctx.metadata
                 .insert(TOKEN_KEY.into(), Value::Bytes(b"123".to_vec().into()));
             assert_read(&filter, ctx);
@@ -279,8 +278,7 @@ mod tests {
     #[tokio::test]
     async fn factory_empty_config() {
         let filter = TokenRouter::from_config(None);
-        let mut dest = Vec::new();
-        with_ctx(&mut dest, |mut ctx| {
+        with_ctx(|mut ctx| {
             ctx.metadata
                 .insert(CAPTURED_BYTES.into(), Value::Bytes(b"123".to_vec().into()));
             assert_read(&filter, ctx);
@@ -294,26 +292,23 @@ mod tests {
             metadata_key: CAPTURED_BYTES.into(),
         };
         let filter = TokenRouter::from_config(config.into());
-        let mut dest = Vec::new();
 
-        with_ctx(&mut dest, |mut ctx| {
+        with_ctx(|mut ctx| {
             ctx.metadata
                 .insert(CAPTURED_BYTES.into(), Value::Bytes(b"123".to_vec().into()));
             assert_read(&filter, ctx);
         });
-        dest.clear();
 
         // invalid key
-        with_ctx(&mut dest, |mut ctx| {
+        with_ctx(|mut ctx| {
             ctx.metadata
                 .insert(CAPTURED_BYTES.into(), Value::Bytes(b"567".to_vec().into()));
 
             assert!(filter.read(&mut ctx).is_err());
         });
-        dest.clear();
 
         // no key
-        with_ctx(&mut dest, |mut ctx| {
+        with_ctx(|mut ctx| {
             assert!(filter.read(&mut ctx).is_err());
         });
     }
@@ -327,20 +322,17 @@ mod tests {
         assert_write_no_change(&filter);
     }
 
-    fn with_ctx(
-        dest: &mut Vec<crate::net::Destination>,
-        test: impl FnOnce(ReadContext<'_, bytes::BytesMut>),
-    ) {
+    fn with_ctx(test: impl FnOnce(ReadContext<'_, bytes::BytesMut>)) {
         let endpoint1 = Endpoint::with_metadata(
             "127.0.0.1:80".parse().unwrap(),
             Metadata {
-                tokens: vec!["123".into()].into_iter().collect(),
+                token: b"123".into(),
             },
         );
         let endpoint2 = Endpoint::with_metadata(
             "127.0.0.1:90".parse().unwrap(),
             Metadata {
-                tokens: vec!["456".into()].into_iter().collect(),
+                token: b"456".into(),
             },
         );
 
@@ -350,7 +342,6 @@ mod tests {
             &endpoints,
             "127.0.0.1:100".parse().unwrap(),
             crate::test::alloc_buffer(b"hello"),
-            dest,
         ));
     }
 

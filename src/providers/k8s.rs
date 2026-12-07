@@ -238,12 +238,12 @@ fn get_uid(res: &DeserializeGuard<GameServer>) -> Option<uuid::Uuid> {
 }
 
 #[inline]
-fn get_simple_endpoint_and_token_set(
+fn get_simple_endpoint_and_token(
     endpoint: &crate::net::endpoint::Endpoint,
-) -> (quilkin_types::Endpoint, quilkin_types::TokenSet) {
+) -> (quilkin_types::Endpoint, quilkin_types::Token) {
     (
         quilkin_types::Endpoint::new(endpoint.address.host.clone(), endpoint.address.port),
-        endpoint.metadata.known.tokens.clone(),
+        endpoint.metadata.known.token.clone(),
     )
 }
 
@@ -289,8 +289,8 @@ impl EventProcessor {
 
                 if let Some(mutator) = self.mutator.as_ref() {
                     if let Some(uid) = uid {
-                        let (ep, ts) = get_simple_endpoint_and_token_set(&endpoint);
-                        mutator.upsert_server(uid, ep, ts);
+                        let (ep, tok) = get_simple_endpoint_and_token(&endpoint);
+                        mutator.upsert_server(uid, ep, tok);
                     } else {
                         tracing::warn!(namespace=%self.namespace, "apply event gameserverspec did not specify a valid UID");
                     }
@@ -332,7 +332,7 @@ impl EventProcessor {
                             let Some(uid) = uid else {
                                 return None;
                             };
-                            let data = get_simple_endpoint_and_token_set(ep);
+                            let data = get_simple_endpoint_and_token(ep);
                             Some((*uid, data))
                         })
                         .collect();

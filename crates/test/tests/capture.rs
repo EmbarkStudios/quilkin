@@ -31,7 +31,7 @@ async fn token_router() {
             }),
             TokenRouter => None,
         ]),
-        xdp_util::endpoints(&[(server_addr, &[b"abc"])]),
+        xdp_util::endpoints(&[(server_addr, b"abc")]),
     ));
 
     let mut simple_loop = xdp_util::SimpleLoop::new(1, proc_state, cfg_state);

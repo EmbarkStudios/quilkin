@@ -21,6 +21,7 @@ pub mod metadata;
 
 use crate::net::cluster::proto;
 use eyre::ContextCompat;
+use quilkin_types::Token;
 use serde::{Deserialize, Serialize};
 
 pub use self::{
@@ -193,7 +194,7 @@ impl PartialOrd for Endpoint {
 impl std::hash::Hash for Endpoint {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.address.hash(state);
-        self.metadata.known.tokens.hash(state);
+        self.metadata.known.token.hash(state);
     }
 }
 
@@ -202,7 +203,8 @@ impl std::hash::Hash for Endpoint {
     Default, Debug, Deserialize, Serialize, PartialEq, Clone, PartialOrd, Eq, schemars::JsonSchema,
 )]
 pub struct Metadata {
-    pub tokens: quilkin_types::TokenSet,
+    #[serde(rename = "tokens")]
+    pub token: Token,
 }
 
 impl From<Metadata> for crate::net::endpoint::metadata::MetadataView<Metadata> {
@@ -216,22 +218,14 @@ impl From<Metadata> for crate::net::endpoint::metadata::MetadataView<Metadata> {
 
 impl From<Metadata> for prost_types::Struct {
     fn from(metadata: Metadata) -> Self {
-        let tokens = prost_types::Value {
-            kind: Some(prost_types::value::Kind::ListValue(
-                prost_types::ListValue {
-                    values: metadata
-                        .tokens
-                        .into_iter()
-                        .map(crate::codec::base64::encode)
-                        .map(prost_types::value::Kind::StringValue)
-                        .map(|k| prost_types::Value { kind: Some(k) })
-                        .collect(),
-                },
+        let token = prost_types::Value {
+            kind: Some(prost_types::value::Kind::StringValue(
+                metadata.token.encode().into(),
             )),
         };
 
         Self {
-            fields: <_>::from([("tokens".into(), tokens)]),
+            fields: <_>::from([("tokens".into(), token)]),
         }
     }
 }
@@ -243,15 +237,18 @@ impl std::convert::TryFrom<prost_types::Struct> for Metadata {
         use prost_types::value::Kind;
         const TOKENS: &str = "tokens";
 
-        let tokens =
-            if let Some(kind) = value.fields.remove(TOKENS).and_then(|v| v.kind) {
-                match kind {
-                    Kind::ListValue(list) => list
+        let token = if let Some(kind) = value.fields.remove(TOKENS).and_then(|v| v.kind) {
+            match kind {
+                Kind::ListValue(list) => {
+                    let mut values = list
                         .values
                         .into_iter()
-                        .filter_map(|v| v.kind)
-                        .map(|kind| {
-                            if let Kind::StringValue(string) = kind {
+                        .filter_map(|v| {
+                            let Some(kind) = v.kind else {
+                                return None;
+                            };
+
+                            Some(if let Kind::StringValue(string) = kind {
                                 crate::codec::base64::decode(string)
                                     .map_err(MetadataError::InvalidBase64)
                             } else {
@@ -259,18 +256,35 @@ impl std::convert::TryFrom<prost_types::Struct> for Metadata {
                                     key: "quilkin.dev.tokens",
                                     expected: "base64 string",
                                 })
-                            }
+                            })
                         })
-                        .collect::<Result<_, _>>()?,
-                    Kind::StringValue(string) => <_>::from([crate::codec::base64::decode(string)
-                        .map_err(MetadataError::InvalidBase64)?]),
-                    _ => return Err(MetadataError::MissingKey(TOKENS)),
-                }
-            } else {
-                <_>::default()
-            };
+                        .collect::<Result<Vec<_>, _>>()?;
 
-        Ok(Self { tokens })
+                    if values.is_empty() {
+                        return Err(MetadataError::InvalidType {
+                            key: "quilkin.dev.tokens",
+                            expected: "a base64 token",
+                        });
+                    }
+
+                    if values.len() > 1 {
+                        tracing::warn!(dropping = values.len() - 1, "dropping additional tokens");
+                    }
+
+                    values.pop().unwrap()
+                }
+                Kind::StringValue(string) => {
+                    crate::codec::base64::decode(string).map_err(MetadataError::InvalidBase64)?
+                }
+                _ => return Err(MetadataError::MissingKey(TOKENS)),
+            }
+        } else {
+            <_>::default()
+        };
+
+        Ok(Self {
+            token: token.into(),
+        })
     }
 }
 
@@ -294,14 +308,14 @@ mod tests {
     #[test]
     fn endpoint_metadata() {
         let metadata = Metadata {
-            tokens: vec!["Man".into()].into_iter().collect(),
+            token: b"Man".into(),
         };
 
         assert_eq!(
             serde_json::to_value(EndpointMetadata::from(metadata)).unwrap(),
             serde_json::json!({
                 crate::net::endpoint::metadata::KEY: {
-                    "tokens": ["TWFu"],
+                    "tokens": "TWFu",
                 }
             })
         );
@@ -315,10 +329,6 @@ mod tests {
 
     #[test]
     fn yaml_parse_invalid_endpoint_metadata() {
-        let not_a_list = "
- quilkin.dev:
-     tokens: OGdqM3YyaQ==
- ";
         let not_a_string_value = "
  quilkin.dev:
      tokens:
@@ -328,10 +338,10 @@ mod tests {
         let not_a_base64_string = "
  quilkin.dev:
      tokens:
-         - OGdqM3YyaQ== #8gj3v2i
          - iix
+         - OGdqM3YyaQ== #8gj3v2i
  ";
-        for yaml in &[not_a_list, not_a_string_value, not_a_base64_string] {
+        for yaml in &[not_a_string_value, not_a_base64_string] {
             serde_yaml::from_str::<EndpointMetadata>(yaml).unwrap_err();
         }
     }

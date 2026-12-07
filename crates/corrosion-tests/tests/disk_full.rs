@@ -353,7 +353,7 @@ async fn end_to_end_recovery_from_real_sqlite_full() {
                 write::Server::for_peer(peer, &mut v).upsert(
                     &ep,
                     quilkin_types::IcaoCode::new_testing(*b"TEST"),
-                    &[[0u8; 4]; 1].into(),
+                    &([0u8; 4].into()),
                 );
                 write::exec_interruptible(tx, &v).map_err(|source| ChangeError::Rusqlite {
                     source,
@@ -389,7 +389,7 @@ async fn end_to_end_recovery_from_real_sqlite_full() {
                     port: 9999,
                 },
                 quilkin_types::IcaoCode::new_testing(*b"RECV"),
-                &[[1u8; 4]; 1].into(),
+                &([1u8; 4].into()),
             );
             write::exec_interruptible(tx, &v).map_err(|source| ChangeError::Rusqlite {
                 source,

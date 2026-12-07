@@ -4,8 +4,8 @@ CREATE TABLE servers (
     endpoint varchar(264) not null primary key,
     -- icao code
     icao char(4) not null default 'XXXX',
-    -- Token set. Since SQLite does not support arrays, we use a base64 encoded binary blob
-    tokens text,
+    -- Token, base64 encoded
+    token text,
     -- The JSONB set of peers that contributed this server
     contributors blob,
     -- The timestamp of the last contributors update, either insertion or deletion

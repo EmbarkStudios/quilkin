@@ -52,7 +52,7 @@ impl GameServer {
                 .and_then(|ports| ports.first().map(|status| status.port))
                 .unwrap_or_default();
 
-            let tokens = self.tokens();
+            let token = self.token();
             let extra_metadata = {
                 let mut map = serde_json::Map::default();
                 map.insert(
@@ -86,7 +86,7 @@ impl GameServer {
             let ep = Endpoint::with_metadata(
                 (address, port).into(),
                 crate::net::endpoint::metadata::MetadataView::with_unknown(
-                    crate::net::endpoint::Metadata { tokens },
+                    crate::net::endpoint::Metadata { token },
                     extra_metadata,
                 ),
             );
@@ -96,18 +96,13 @@ impl GameServer {
     }
 
     #[inline]
-    fn tokens(&self) -> quilkin_types::TokenSet {
+    fn token(&self) -> quilkin_types::Token {
         self.metadata
             .annotations
             .as_ref()
             .and_then(|anno| {
-                anno.get(QUILKIN_TOKEN_LABEL).map(|value| {
-                    value
-                        .split(',')
-                        .map(crate::codec::base64::decode)
-                        .filter_map(Result::ok)
-                        .collect()
-                })
+                anno.get(QUILKIN_TOKEN_LABEL)
+                    .and_then(|value| quilkin_types::Token::decode(value))
             })
             .unwrap_or_default()
     }

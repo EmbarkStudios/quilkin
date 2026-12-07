@@ -39,14 +39,13 @@ async fn simple_forwarding() {
             }),
             TokenRouter => None,
         ]),
-        endpoints(&[(SERVER.into(), &[&[0xf0]])]),
+        endpoints(&[(SERVER.into(), &[0xf0])]),
     );
 
     let mut state = process::State {
         external_port: PROXY.port().into(),
         qcmp_port: 0.into(),
         qcmp_responder: quilkin::codec::qcmp::Responder::new(0),
-        destinations: Vec::with_capacity(1),
         addr_to_asn: Default::default(),
         sessions: Arc::new(Default::default()),
         local_ipv4: *PROXY.ip(),
@@ -121,14 +120,13 @@ async fn changes_ip_version() {
             }),
             TokenRouter => None,
         ]),
-        endpoints(&[(SERVER.into(), &[&[0xf1]])]),
+        endpoints(&[(SERVER.into(), &[0xf1])]),
     );
 
     let mut state = process::State {
         external_port: PROXY4.port().into(),
         qcmp_port: 0.into(),
         qcmp_responder: quilkin::codec::qcmp::Responder::new(0),
-        destinations: Vec::with_capacity(1),
         addr_to_asn: Default::default(),
         sessions: Arc::new(Default::default()),
         local_ipv4: *PROXY4.ip(),
@@ -257,14 +255,13 @@ async fn packet_manipulation() {
                 }),
                 TokenRouter => None,
             ]),
-            endpoints(&[(SERVER.into(), &[&[0xf1]])]),
+            endpoints(&[(SERVER.into(), &[0xf1])]),
         );
 
         let mut state = process::State {
             external_port: PROXY.port().into(),
             qcmp_port: 0.into(),
             qcmp_responder: quilkin::codec::qcmp::Responder::new(0),
-            destinations: Vec::with_capacity(1),
             addr_to_asn: Default::default(),
             sessions: Arc::new(Default::default()),
             local_ipv4: *PROXY.ip(),
@@ -314,14 +311,13 @@ async fn packet_manipulation() {
                 }),
                 TokenRouter => None,
             ]),
-            endpoints(&[(SERVER.into(), &[&[0xf1]])]),
+            endpoints(&[(SERVER.into(), &[0xf1])]),
         );
 
         let mut state = process::State {
             external_port: PROXY.port().into(),
             qcmp_port: 0.into(),
             qcmp_responder: quilkin::codec::qcmp::Responder::new(0),
-            destinations: Vec::with_capacity(1),
             addr_to_asn: Default::default(),
             sessions: Arc::new(Default::default()),
             local_ipv4: *PROXY.ip(),
@@ -382,7 +378,6 @@ async fn multiple_servers() {
         })
         .collect();
     let tok = [0xf1u8];
-    let tok = [&tok[..]];
 
     let mut cfg_state = make_config(
         qt::filter_chain!([
@@ -405,7 +400,6 @@ async fn multiple_servers() {
         external_port: PROXY.port().into(),
         qcmp_port: 0.into(),
         qcmp_responder: quilkin::codec::qcmp::Responder::new(0),
-        destinations: Vec::with_capacity(1),
         addr_to_asn: Default::default(),
         sessions: Arc::new(Default::default()),
         local_ipv4: Ipv4Addr::from_bits(0),
@@ -433,7 +427,7 @@ async fn multiple_servers() {
     etherparse::PacketBuilder::ethernet2([3, 3, 3, 3, 3, 3], [4, 4, 4, 4, 4, 4])
         .ipv6(CLIENT.ip().octets(), PROXY.ip().octets(), 64)
         .udp(CLIENT.port(), PROXY.port())
-        .write(&mut client_packet, tok[0])
+        .write(&mut client_packet, &tok)
         .unwrap();
 
     rx_slab.push_front(client_packet);
@@ -470,14 +464,13 @@ async fn many_sessions() {
             }),
             TokenRouter => None,
         ]),
-        endpoints(&[(SERVER.into(), &[&[0xf0]])]),
+        endpoints(&[(SERVER.into(), &[0xf0])]),
     );
 
     let mut state = process::State {
         external_port: PROXY.port().into(),
         qcmp_port: 0.into(),
         qcmp_responder: quilkin::codec::qcmp::Responder::new(0),
-        destinations: Vec::with_capacity(1),
         addr_to_asn: Default::default(),
         sessions: Arc::new(Default::default()),
         local_ipv4: *PROXY.ip(),
@@ -589,14 +582,13 @@ async fn frees_dropped_packets() {
             }),
             TokenRouter => None,
         ]),
-        endpoints(&[(SERVER.into(), &[&[0xf0]])]),
+        endpoints(&[(SERVER.into(), &[0xf0])]),
     );
 
     let mut state = process::State {
         external_port: PROXY4.port().into(),
         qcmp_port: 0.into(),
         qcmp_responder: quilkin::codec::qcmp::Responder::new(0),
-        destinations: Vec::with_capacity(1),
         addr_to_asn: Default::default(),
         sessions: Arc::new(Default::default()),
         local_ipv4: *PROXY4.ip(),
@@ -711,7 +703,6 @@ async fn qcmp() {
         external_port: 7777.into(),
         qcmp_port: PROXY.port().into(),
         qcmp_responder: quilkin::codec::qcmp::Responder::new(0),
-        destinations: Vec::with_capacity(1),
         addr_to_asn: Default::default(),
         sessions: Arc::new(Default::default()),
         local_ipv4: *PROXY.ip(),
@@ -879,7 +870,6 @@ async fn trims_ethernet_padding() {
         external_port: PROXY.port().into(),
         qcmp_port: 0.into(),
         qcmp_responder: quilkin::codec::qcmp::Responder::new(0),
-        destinations: Vec::with_capacity(1),
         addr_to_asn: Default::default(),
         sessions: Arc::new(Default::default()),
         local_ipv4: *PROXY.ip(),
@@ -948,7 +938,6 @@ async fn drops_unparsable_packets() {
         external_port: PROXY.port().into(),
         qcmp_port: 0.into(),
         qcmp_responder: quilkin::codec::qcmp::Responder::new(0),
-        destinations: Vec::with_capacity(1),
         addr_to_asn: Default::default(),
         sessions: Arc::new(Default::default()),
         local_ipv4: *PROXY.ip(),
@@ -1042,7 +1031,6 @@ async fn drops_empty_client_packets() {
             external_port: PROXY.port().into(),
             qcmp_port: 0.into(),
             qcmp_responder: quilkin::codec::qcmp::Responder::new(0),
-            destinations: Vec::with_capacity(1),
             addr_to_asn: Default::default(),
             sessions: Arc::new(Default::default()),
             local_ipv4: *PROXY.ip(),
@@ -1111,7 +1099,6 @@ async fn drops_disallowed_sources() {
         external_port: PROXY.port().into(),
         qcmp_port: 0.into(),
         qcmp_responder: quilkin::codec::qcmp::Responder::new(0),
-        destinations: Vec::with_capacity(1),
         addr_to_asn: Default::default(),
         sessions: Arc::new(Default::default()),
         local_ipv4: *PROXY.ip(),
@@ -1209,7 +1196,6 @@ async fn qcmp_refusals() {
             external_port: 7777.into(),
             qcmp_port: PROXY.port().into(),
             qcmp_responder: qcmp::Responder::new(1),
-            destinations: Vec::with_capacity(1),
             addr_to_asn: Default::default(),
             sessions: Arc::new(Default::default()),
             local_ipv4: *PROXY.ip(),

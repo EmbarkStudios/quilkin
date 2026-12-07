@@ -316,6 +316,18 @@ impl Filter for FilterChain {
             }
         }
 
+        // Previously, if a destination was not set, this would send to every available endpoint, we now just
+        // emit to whichever happens to be first, as
+        // 1. tests that aren't using token routing typically don't have multiple routes
+        // 2. if a user is proxying a single server, it functions identically to the old behavior
+        // 3. sending a single client packet to every server a proxy is aware of is kind of crazy behavior, but the user
+        // can just use an old version of quilkin that still supports multiple destinations
+        if ctx.destination.is_none()
+            && let Some(first) = ctx.endpoints.nth_destination(0)
+        {
+            ctx.destination = Some(first);
+        }
+
         Ok(())
     }
 
@@ -376,10 +388,12 @@ mod tests {
         assert!(result.is_err());
     }
 
+    const FIRST: &str = "127.0.0.1:80";
+
     fn endpoints() -> std::sync::Arc<crate::net::cluster::ClusterMap> {
         crate::net::cluster::ClusterMap::new_default(
             [
-                Endpoint::new("127.0.0.1:80".parse().unwrap()),
+                Endpoint::new(FIRST.parse().unwrap()),
                 Endpoint::new("127.0.0.1:90".parse().unwrap()),
             ]
             .into(),
@@ -400,7 +414,7 @@ mod tests {
 
         config.filters.read(&mut context).unwrap();
 
-        assert!(context.destination.is_none());
+        assert_eq!(context.destination.unwrap().address, FIRST.parse().unwrap());
         assert_eq!(
             "hello:odr:127.0.0.1:70",
             std::str::from_utf8(&context.contents).unwrap()
@@ -444,20 +458,18 @@ mod tests {
         .unwrap();
 
         let endpoints_fixture = endpoints();
-        let mut dest = Vec::new();
 
-        let (contents, metadata) = {
+        let (contents, metadata, dest) = {
             let mut context = ReadContext::new(
                 &endpoints_fixture,
                 "127.0.0.1:70".parse().unwrap(),
                 alloc_buffer(b"hello"),
             );
             chain.read(&mut context).unwrap();
-            dest.extend(context.destination);
-            (context.contents, context.metadata)
+            (context.contents, context.metadata, context.destination)
         };
 
-        assert!(dest.is_empty());
+        assert_eq!(dest.unwrap().address, FIRST.parse().unwrap());
         assert_eq!(b"hello:odr:127.0.0.1:70:odr:127.0.0.1:70", &*contents);
         assert_eq!(
             "receive:receive",
@@ -522,7 +534,7 @@ mod tests {
         );
 
         config.load().read(&mut context).unwrap();
-        assert!(context.destination.is_none());
+        assert_eq!(context.destination.unwrap().address, FIRST.parse().unwrap());
     }
 
     #[test]

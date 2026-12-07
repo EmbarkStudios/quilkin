@@ -276,7 +276,7 @@ trace_test!(xds_bridge_to_corrosion, {
     sc.push(
         "agent",
         AgentPailConfig {
-            endpoints: vec![("server", &[])],
+            endpoints: vec![("server", "")],
             icao_code: quilkin::config::IcaoCode::new_testing(*b"ABCD"),
             corrosion: false,
         },
@@ -305,7 +305,7 @@ trace_test!(xds_bridge_to_corrosion, {
             [quilkin::net::Endpoint::with_metadata(
                 server_addr.into(),
                 quilkin::net::endpoint::Metadata {
-                    tokens: [b"tok".to_vec()].into(),
+                    token: b"tok".into(),
                 },
             )]
             .into(),

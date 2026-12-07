@@ -501,7 +501,7 @@ mod empty_packets {
             };
 
             packet
-                .process_inner(&config, &sessions, &mut Vec::new())
+                .process_inner(&config, &sessions)
                 .expect("an empty packet is dropped, not an error");
 
             assert_eq!(

@@ -32,7 +32,7 @@ use uuid::Uuid;
 // ── ProviderHarness trait ────────────────────────────────────────────────────
 
 trait ProviderHarness {
-    async fn upsert(&self, addr: SocketAddr, tokens: Vec<Vec<u8>>);
+    async fn upsert(&self, addr: SocketAddr, token: Vec<u8>);
     async fn remove(&self, addr: SocketAddr);
     async fn clear(&self);
     /// Number of endpoints currently visible to the provider's local state.
@@ -92,11 +92,11 @@ impl HttpHarness {
 }
 
 impl ProviderHarness for HttpHarness {
-    async fn upsert(&self, addr: SocketAddr, tokens: Vec<Vec<u8>>) {
+    async fn upsert(&self, addr: SocketAddr, token: Vec<u8>) {
         let endpoint = Endpoint::with_metadata(
             addr.into(),
             Metadata {
-                tokens: tokens.into_iter().collect(),
+                token: token.into(),
             },
         );
         self.server.post("/endpoints").json(&endpoint).await;
@@ -157,14 +157,11 @@ impl CorrosionHarness {
 }
 
 impl ProviderHarness for CorrosionHarness {
-    async fn upsert(&self, addr: SocketAddr, tokens: Vec<Vec<u8>>) {
+    async fn upsert(&self, addr: SocketAddr, token: Vec<u8>) {
         let id = Uuid::new_v4();
         self.ids.lock().unwrap().insert(addr, id);
-        self.mutator.upsert_server(
-            id,
-            Self::make_endpoint(addr),
-            quilkin_types::TokenSet(tokens.into_iter().collect()),
-        );
+        self.mutator
+            .upsert_server(id, Self::make_endpoint(addr), token.into());
     }
 
     async fn remove(&self, addr: SocketAddr) {
@@ -240,11 +237,11 @@ impl CombinedHarness {
 }
 
 impl ProviderHarness for CombinedHarness {
-    async fn upsert(&self, addr: SocketAddr, tokens: Vec<Vec<u8>>) {
+    async fn upsert(&self, addr: SocketAddr, token: Vec<u8>) {
         let endpoint = Endpoint::with_metadata(
             addr.into(),
             Metadata {
-                tokens: tokens.into_iter().collect(),
+                token: token.into(),
             },
         );
         self.server.post("/endpoints").json(&endpoint).await;
