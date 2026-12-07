@@ -271,7 +271,7 @@ impl std::convert::TryFrom<prost_types::Struct> for Metadata {
                         tracing::warn!(dropping = values.len() - 1, "dropping additional tokens");
                     }
 
-                    values.pop().unwrap()
+                    values.swap_remove(0)
                 }
                 Kind::StringValue(string) => {
                     crate::codec::base64::decode(string).map_err(MetadataError::InvalidBase64)?
