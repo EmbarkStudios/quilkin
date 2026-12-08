@@ -264,7 +264,7 @@
 <a href=#264 id=264 data-nosnippet>264</a>                                <span class="string">"address" </span>: <span class="string">"127.0.0.1:26000"</span>,
 <a href=#265 id=265 data-nosnippet>265</a>                                <span class="string">"metadata"</span>: {
 <a href=#266 id=266 data-nosnippet>266</a>                                    <span class="string">"quilkin.dev"</span>: {
-<a href=#267 id=267 data-nosnippet>267</a>                                        <span class="string">"tokens"</span>: [<span class="string">"MXg3aWp5Ng=="</span>, <span class="string">"OGdqM3YyaQ=="</span>],
+<a href=#267 id=267 data-nosnippet>267</a>                                        <span class="string">"tokens"</span>: <span class="string">"MXg3aWp5Ng=="</span>,
 <a href=#268 id=268 data-nosnippet>268</a>                                    }
 <a href=#269 id=269 data-nosnippet>269</a>                                }
 <a href=#270 id=270 data-nosnippet>270</a>                            },
@@ -292,96 +292,93 @@
 <a href=#292 id=292 data-nosnippet>292</a>                    Endpoint::with_metadata(
 <a href=#293 id=293 data-nosnippet>293</a>                        <span class="string">"127.0.0.1:26000"</span>.parse().unwrap(),
 <a href=#294 id=294 data-nosnippet>294</a>                        Metadata {
-<a href=#295 id=295 data-nosnippet>295</a>                            tokens: <span class="macro">vec!</span>[<span class="string">"1x7ijy6"</span>, <span class="string">"8gj3v2i"</span>]
-<a href=#296 id=296 data-nosnippet>296</a>                                .into_iter()
-<a href=#297 id=297 data-nosnippet>297</a>                                .map(From::from)
-<a href=#298 id=298 data-nosnippet>298</a>                                .collect(),
-<a href=#299 id=299 data-nosnippet>299</a>                        },
-<a href=#300 id=300 data-nosnippet>300</a>                    ),
-<a href=#301 id=301 data-nosnippet>301</a>                    Endpoint::with_metadata(
-<a href=#302 id=302 data-nosnippet>302</a>                        <span class="string">"[2345:0425:2CA1:0000:0000:0567:5673:24b5]:25999"
-<a href=#303 id=303 data-nosnippet>303</a>                            </span>.parse()
-<a href=#304 id=304 data-nosnippet>304</a>                            .unwrap(),
-<a href=#305 id=305 data-nosnippet>305</a>                        Metadata {
-<a href=#306 id=306 data-nosnippet>306</a>                            tokens: <span class="macro">vec!</span>[<span class="string">"nkuy70x"</span>].into_iter().map(From::from).collect(),
-<a href=#307 id=307 data-nosnippet>307</a>                        },
-<a href=#308 id=308 data-nosnippet>308</a>                    ),
-<a href=#309 id=309 data-nosnippet>309</a>                ]
-<a href=#310 id=310 data-nosnippet>310</a>                .into()
-<a href=#311 id=311 data-nosnippet>311</a>            )
-<a href=#312 id=312 data-nosnippet>312</a>        );
-<a href=#313 id=313 data-nosnippet>313</a>    }
-<a href=#314 id=314 data-nosnippet>314</a>
-<a href=#315 id=315 data-nosnippet>315</a>    <span class="attr">#[test]
-<a href=#316 id=316 data-nosnippet>316</a>    </span><span class="kw">fn </span>deny_unused_fields() {
-<a href=#317 id=317 data-nosnippet>317</a>        <span class="kw">let </span>configs = <span class="macro">vec!</span>[
-<a href=#318 id=318 data-nosnippet>318</a>            <span class="string">"
-<a href=#319 id=319 data-nosnippet>319</a>version: v1alpha1
-<a href=#320 id=320 data-nosnippet>320</a>foo: bar
-<a href=#321 id=321 data-nosnippet>321</a>clusters:
-<a href=#322 id=322 data-nosnippet>322</a>    - endpoints:
-<a href=#323 id=323 data-nosnippet>323</a>        - address: 127.0.0.1:7001
-<a href=#324 id=324 data-nosnippet>324</a>"</span>,
-<a href=#325 id=325 data-nosnippet>325</a>            <span class="string">"
-<a href=#326 id=326 data-nosnippet>326</a># proxy
-<a href=#327 id=327 data-nosnippet>327</a>version: v1alpha1
-<a href=#328 id=328 data-nosnippet>328</a>foo: bar
-<a href=#329 id=329 data-nosnippet>329</a>id: client-proxy
-<a href=#330 id=330 data-nosnippet>330</a>port: 7000
-<a href=#331 id=331 data-nosnippet>331</a>clusters:
-<a href=#332 id=332 data-nosnippet>332</a>    - endpoints:
-<a href=#333 id=333 data-nosnippet>333</a>        - address: 127.0.0.1:7001
-<a href=#334 id=334 data-nosnippet>334</a>"</span>,
-<a href=#335 id=335 data-nosnippet>335</a>            <span class="string">"
-<a href=#336 id=336 data-nosnippet>336</a># admin
-<a href=#337 id=337 data-nosnippet>337</a>version: v1alpha1
-<a href=#338 id=338 data-nosnippet>338</a>admin:
-<a href=#339 id=339 data-nosnippet>339</a>    foo: bar
-<a href=#340 id=340 data-nosnippet>340</a>    address: 127.0.0.1:7001
-<a href=#341 id=341 data-nosnippet>341</a>"</span>,
-<a href=#342 id=342 data-nosnippet>342</a>            <span class="string">"
-<a href=#343 id=343 data-nosnippet>343</a># static.endpoints
-<a href=#344 id=344 data-nosnippet>344</a>version: v1alpha1
-<a href=#345 id=345 data-nosnippet>345</a>clusters:
-<a href=#346 id=346 data-nosnippet>346</a>    - endpoints:
-<a href=#347 id=347 data-nosnippet>347</a>        - address: 127.0.0.1:7001
-<a href=#348 id=348 data-nosnippet>348</a>          connection_ids:
-<a href=#349 id=349 data-nosnippet>349</a>            - Mxg3aWp5Ng==
-<a href=#350 id=350 data-nosnippet>350</a>"</span>,
-<a href=#351 id=351 data-nosnippet>351</a>            <span class="string">"
-<a href=#352 id=352 data-nosnippet>352</a># static.filters
-<a href=#353 id=353 data-nosnippet>353</a>version: v1alpha1
-<a href=#354 id=354 data-nosnippet>354</a>filters:
-<a href=#355 id=355 data-nosnippet>355</a>  - name: quilkin.core.v1.rate-limiter
-<a href=#356 id=356 data-nosnippet>356</a>    foo: bar
-<a href=#357 id=357 data-nosnippet>357</a>"</span>,
-<a href=#358 id=358 data-nosnippet>358</a>            <span class="string">"
-<a href=#359 id=359 data-nosnippet>359</a># dynamic.management_servers
-<a href=#360 id=360 data-nosnippet>360</a>version: v1alpha1
-<a href=#361 id=361 data-nosnippet>361</a>dynamic:
-<a href=#362 id=362 data-nosnippet>362</a>  management_servers:
-<a href=#363 id=363 data-nosnippet>363</a>    - address: 127.0.0.1:25999
-<a href=#364 id=364 data-nosnippet>364</a>      foo: bar
-<a href=#365 id=365 data-nosnippet>365</a>"</span>,
-<a href=#366 id=366 data-nosnippet>366</a>        ];
-<a href=#367 id=367 data-nosnippet>367</a>
-<a href=#368 id=368 data-nosnippet>368</a>        <span class="kw">let </span>providers = <span class="kw">crate</span>::Providers::default();
-<a href=#369 id=369 data-nosnippet>369</a>        <span class="kw">let </span><span class="kw-2">mut </span>service = <span class="kw">crate</span>::Service::default();
-<a href=#370 id=370 data-nosnippet>370</a>        <span class="kw">let </span><span class="kw-2">mut </span>config = Config::new(
-<a href=#371 id=371 data-nosnippet>371</a>            <span class="prelude-val">Some</span>(<span class="string">"deny_unused_fields"</span>.into()),
-<a href=#372 id=372 data-nosnippet>372</a>            Default::default(),
-<a href=#373 id=373 data-nosnippet>373</a>            <span class="kw-2">&amp;</span>providers,
-<a href=#374 id=374 data-nosnippet>374</a>            <span class="kw-2">&amp;mut </span>service,
-<a href=#375 id=375 data-nosnippet>375</a>        );
-<a href=#376 id=376 data-nosnippet>376</a>        insert_default::&lt;<span class="kw">crate</span>::filters::FilterChain&gt;(<span class="kw-2">&amp;mut </span>config.dyn_cfg.typemap);
-<a href=#377 id=377 data-nosnippet>377</a>
-<a href=#378 id=378 data-nosnippet>378</a>        <span class="kw">for </span>cstr <span class="kw">in </span>configs {
-<a href=#379 id=379 data-nosnippet>379</a>            <span class="kw">let </span>json = serde_yaml::from_str(cstr).unwrap();
-<a href=#380 id=380 data-nosnippet>380</a>            <span class="kw">let </span>result = config.update_from_json(json, <span class="prelude-val">None</span>);
-<a href=#381 id=381 data-nosnippet>381</a>            <span class="kw">let </span>error = result.unwrap_err();
-<a href=#382 id=382 data-nosnippet>382</a>            <span class="macro">println!</span>(<span class="string">"here: {}"</span>, error);
-<a href=#383 id=383 data-nosnippet>383</a>            <span class="macro">assert!</span>(<span class="macro">format!</span>(<span class="string">"{error:?}"</span>).contains(<span class="string">"unknown field"</span>));
-<a href=#384 id=384 data-nosnippet>384</a>        }
-<a href=#385 id=385 data-nosnippet>385</a>    }
-<a href=#386 id=386 data-nosnippet>386</a>}
+<a href=#295 id=295 data-nosnippet>295</a>                            token: <span class="string">b"1x7ijy6"</span>.into()
+<a href=#296 id=296 data-nosnippet>296</a>                        },
+<a href=#297 id=297 data-nosnippet>297</a>                    ),
+<a href=#298 id=298 data-nosnippet>298</a>                    Endpoint::with_metadata(
+<a href=#299 id=299 data-nosnippet>299</a>                        <span class="string">"[2345:0425:2CA1:0000:0000:0567:5673:24b5]:25999"
+<a href=#300 id=300 data-nosnippet>300</a>                            </span>.parse()
+<a href=#301 id=301 data-nosnippet>301</a>                            .unwrap(),
+<a href=#302 id=302 data-nosnippet>302</a>                        Metadata {
+<a href=#303 id=303 data-nosnippet>303</a>                            token: <span class="string">b"nkuy70x"</span>.into()
+<a href=#304 id=304 data-nosnippet>304</a>                        },
+<a href=#305 id=305 data-nosnippet>305</a>                    ),
+<a href=#306 id=306 data-nosnippet>306</a>                ]
+<a href=#307 id=307 data-nosnippet>307</a>                .into()
+<a href=#308 id=308 data-nosnippet>308</a>            )
+<a href=#309 id=309 data-nosnippet>309</a>        );
+<a href=#310 id=310 data-nosnippet>310</a>    }
+<a href=#311 id=311 data-nosnippet>311</a>
+<a href=#312 id=312 data-nosnippet>312</a>    <span class="attr">#[test]
+<a href=#313 id=313 data-nosnippet>313</a>    </span><span class="kw">fn </span>deny_unused_fields() {
+<a href=#314 id=314 data-nosnippet>314</a>        <span class="kw">let </span>configs = <span class="macro">vec!</span>[
+<a href=#315 id=315 data-nosnippet>315</a>            <span class="string">"
+<a href=#316 id=316 data-nosnippet>316</a>version: v1alpha1
+<a href=#317 id=317 data-nosnippet>317</a>foo: bar
+<a href=#318 id=318 data-nosnippet>318</a>clusters:
+<a href=#319 id=319 data-nosnippet>319</a>    - endpoints:
+<a href=#320 id=320 data-nosnippet>320</a>        - address: 127.0.0.1:7001
+<a href=#321 id=321 data-nosnippet>321</a>"</span>,
+<a href=#322 id=322 data-nosnippet>322</a>            <span class="string">"
+<a href=#323 id=323 data-nosnippet>323</a># proxy
+<a href=#324 id=324 data-nosnippet>324</a>version: v1alpha1
+<a href=#325 id=325 data-nosnippet>325</a>foo: bar
+<a href=#326 id=326 data-nosnippet>326</a>id: client-proxy
+<a href=#327 id=327 data-nosnippet>327</a>port: 7000
+<a href=#328 id=328 data-nosnippet>328</a>clusters:
+<a href=#329 id=329 data-nosnippet>329</a>    - endpoints:
+<a href=#330 id=330 data-nosnippet>330</a>        - address: 127.0.0.1:7001
+<a href=#331 id=331 data-nosnippet>331</a>"</span>,
+<a href=#332 id=332 data-nosnippet>332</a>            <span class="string">"
+<a href=#333 id=333 data-nosnippet>333</a># admin
+<a href=#334 id=334 data-nosnippet>334</a>version: v1alpha1
+<a href=#335 id=335 data-nosnippet>335</a>admin:
+<a href=#336 id=336 data-nosnippet>336</a>    foo: bar
+<a href=#337 id=337 data-nosnippet>337</a>    address: 127.0.0.1:7001
+<a href=#338 id=338 data-nosnippet>338</a>"</span>,
+<a href=#339 id=339 data-nosnippet>339</a>            <span class="string">"
+<a href=#340 id=340 data-nosnippet>340</a># static.endpoints
+<a href=#341 id=341 data-nosnippet>341</a>version: v1alpha1
+<a href=#342 id=342 data-nosnippet>342</a>clusters:
+<a href=#343 id=343 data-nosnippet>343</a>    - endpoints:
+<a href=#344 id=344 data-nosnippet>344</a>        - address: 127.0.0.1:7001
+<a href=#345 id=345 data-nosnippet>345</a>          connection_ids:
+<a href=#346 id=346 data-nosnippet>346</a>            - Mxg3aWp5Ng==
+<a href=#347 id=347 data-nosnippet>347</a>"</span>,
+<a href=#348 id=348 data-nosnippet>348</a>            <span class="string">"
+<a href=#349 id=349 data-nosnippet>349</a># static.filters
+<a href=#350 id=350 data-nosnippet>350</a>version: v1alpha1
+<a href=#351 id=351 data-nosnippet>351</a>filters:
+<a href=#352 id=352 data-nosnippet>352</a>  - name: quilkin.core.v1.rate-limiter
+<a href=#353 id=353 data-nosnippet>353</a>    foo: bar
+<a href=#354 id=354 data-nosnippet>354</a>"</span>,
+<a href=#355 id=355 data-nosnippet>355</a>            <span class="string">"
+<a href=#356 id=356 data-nosnippet>356</a># dynamic.management_servers
+<a href=#357 id=357 data-nosnippet>357</a>version: v1alpha1
+<a href=#358 id=358 data-nosnippet>358</a>dynamic:
+<a href=#359 id=359 data-nosnippet>359</a>  management_servers:
+<a href=#360 id=360 data-nosnippet>360</a>    - address: 127.0.0.1:25999
+<a href=#361 id=361 data-nosnippet>361</a>      foo: bar
+<a href=#362 id=362 data-nosnippet>362</a>"</span>,
+<a href=#363 id=363 data-nosnippet>363</a>        ];
+<a href=#364 id=364 data-nosnippet>364</a>
+<a href=#365 id=365 data-nosnippet>365</a>        <span class="kw">let </span>providers = <span class="kw">crate</span>::Providers::default();
+<a href=#366 id=366 data-nosnippet>366</a>        <span class="kw">let </span><span class="kw-2">mut </span>service = <span class="kw">crate</span>::Service::default();
+<a href=#367 id=367 data-nosnippet>367</a>        <span class="kw">let </span><span class="kw-2">mut </span>config = Config::new(
+<a href=#368 id=368 data-nosnippet>368</a>            <span class="prelude-val">Some</span>(<span class="string">"deny_unused_fields"</span>.into()),
+<a href=#369 id=369 data-nosnippet>369</a>            Default::default(),
+<a href=#370 id=370 data-nosnippet>370</a>            <span class="kw-2">&amp;</span>providers,
+<a href=#371 id=371 data-nosnippet>371</a>            <span class="kw-2">&amp;mut </span>service,
+<a href=#372 id=372 data-nosnippet>372</a>        );
+<a href=#373 id=373 data-nosnippet>373</a>        insert_default::&lt;<span class="kw">crate</span>::filters::FilterChain&gt;(<span class="kw-2">&amp;mut </span>config.dyn_cfg.typemap);
+<a href=#374 id=374 data-nosnippet>374</a>
+<a href=#375 id=375 data-nosnippet>375</a>        <span class="kw">for </span>cstr <span class="kw">in </span>configs {
+<a href=#376 id=376 data-nosnippet>376</a>            <span class="kw">let </span>json = serde_yaml::from_str(cstr).unwrap();
+<a href=#377 id=377 data-nosnippet>377</a>            <span class="kw">let </span>result = config.update_from_json(json, <span class="prelude-val">None</span>);
+<a href=#378 id=378 data-nosnippet>378</a>            <span class="kw">let </span>error = result.unwrap_err();
+<a href=#379 id=379 data-nosnippet>379</a>            <span class="macro">println!</span>(<span class="string">"here: {}"</span>, error);
+<a href=#380 id=380 data-nosnippet>380</a>            <span class="macro">assert!</span>(<span class="macro">format!</span>(<span class="string">"{error:?}"</span>).contains(<span class="string">"unknown field"</span>));
+<a href=#381 id=381 data-nosnippet>381</a>        }
+<a href=#382 id=382 data-nosnippet>382</a>    }
+<a href=#383 id=383 data-nosnippet>383</a>}
 </code></pre></div></section></main></body></html>

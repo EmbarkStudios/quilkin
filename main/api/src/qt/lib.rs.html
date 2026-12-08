@@ -239,7 +239,7 @@
 <a href=#239 id=239 data-nosnippet>239</a></span><span class="kw">pub struct </span>ManagementPailConfig {}
 <a href=#240 id=240 data-nosnippet>240</a>
 <a href=#241 id=241 data-nosnippet>241</a><span class="kw">pub struct </span>AgentPailConfig {
-<a href=#242 id=242 data-nosnippet>242</a>    <span class="kw">pub </span>endpoints: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw-2">&amp;</span><span class="lifetime">'static </span>[<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str])&gt;,
+<a href=#242 id=242 data-nosnippet>242</a>    <span class="kw">pub </span>endpoints: Vec&lt;(<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str, <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str)&gt;,
 <a href=#243 id=243 data-nosnippet>243</a>    <span class="kw">pub </span>icao_code: quilkin::config::IcaoCode,
 <a href=#244 id=244 data-nosnippet>244</a>    <span class="kw">pub </span>corrosion: bool,
 <a href=#245 id=245 data-nosnippet>245</a>}
@@ -587,7 +587,7 @@
 <a href=#587 id=587 data-nosnippet>587</a>            PailConfig::Agent(apc) =&gt; {
 <a href=#588 id=588 data-nosnippet>588</a>                <span class="kw">let </span><span class="kw-2">mut </span>endpoints = std::collections::BTreeSet::new();
 <a href=#589 id=589 data-nosnippet>589</a>
-<a href=#590 id=590 data-nosnippet>590</a>                <span class="kw">for </span>(dep_name, tokens) <span class="kw">in </span>apc.endpoints {
+<a href=#590 id=590 data-nosnippet>590</a>                <span class="kw">for </span>(dep_name, token) <span class="kw">in </span>apc.endpoints {
 <a href=#591 id=591 data-nosnippet>591</a>                    <span class="kw">let </span>Pail::Server(server) = <span class="kw-2">&amp;</span>pails[dep_name] <span class="kw">else </span>{
 <a href=#592 id=592 data-nosnippet>592</a>                        <span class="macro">panic!</span>(<span class="string">"expected '{dep_name}' to be a server pail for endpoint"</span>);
 <a href=#593 id=593 data-nosnippet>593</a>                    };
@@ -595,7 +595,7 @@
 <a href=#595 id=595 data-nosnippet>595</a>                    endpoints.insert(quilkin::net::Endpoint::with_metadata(
 <a href=#596 id=596 data-nosnippet>596</a>                        (std::net::Ipv4Addr::UNSPECIFIED, server.port).into(),
 <a href=#597 id=597 data-nosnippet>597</a>                        quilkin::net::endpoint::Metadata {
-<a href=#598 id=598 data-nosnippet>598</a>                            tokens: tokens.iter().map(|t| Vec::from(<span class="kw-2">*</span>t)).collect(),
+<a href=#598 id=598 data-nosnippet>598</a>                            token: token.as_bytes().into(),
 <a href=#599 id=599 data-nosnippet>599</a>                        },
 <a href=#600 id=600 data-nosnippet>600</a>                    ));
 <a href=#601 id=601 data-nosnippet>601</a>                }

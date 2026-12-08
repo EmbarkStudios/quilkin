@@ -1,6 +1,6 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `src/providers/corrosion/push.rs`."><title>push.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-17e0aaed.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="quilkin" data-themes="" data-resource-suffix="" data-rustdoc-version="1.97.0 (2d8144b78 2026-07-07)" data-channel="1.97.0" data-search-js="search-fd9372ac.js" data-stringdex-js="stringdex-2da4960a.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-fcd733ba.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-f7c3ffd8.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">quilkin/providers/corrosion/</div>push.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="kw">use super</span>::<span class="kw-2">*</span>;
 <a href=#2 id=2 data-nosnippet>2</a><span class="kw">use </span>corrosion::persistent::{<span class="self">self</span>, client, proto::v1};
-<a href=#3 id=3 data-nosnippet>3</a><span class="kw">use </span>quilkin_types::{Endpoint, IcaoCode, TokenSet};
+<a href=#3 id=3 data-nosnippet>3</a><span class="kw">use </span>quilkin_types::{Endpoint, IcaoCode, Token};
 <a href=#4 id=4 data-nosnippet>4</a><span class="kw">use </span>std::{collections::BTreeMap, sync::Arc};
 <a href=#5 id=5 data-nosnippet>5</a><span class="kw">use </span>tokio::sync::{broadcast, mpsc};
 <a href=#6 id=6 data-nosnippet>6</a>
@@ -72,10 +72,10 @@
 <a href=#72 id=72 data-nosnippet>72</a>    <span class="doccomment">/// Upserts the server, updating it if it already exists and 1 or more details
 <a href=#73 id=73 data-nosnippet>73</a>    /// differ from the current state, or adding it if it doesn't exist
 <a href=#74 id=74 data-nosnippet>74</a>    </span><span class="attr">#[inline]
-<a href=#75 id=75 data-nosnippet>75</a>    </span><span class="kw">pub fn </span>upsert_server(<span class="kw-2">&amp;</span><span class="self">self</span>, id: uuid::Uuid, endpoint: Endpoint, ts: TokenSet) {
+<a href=#75 id=75 data-nosnippet>75</a>    </span><span class="kw">pub fn </span>upsert_server(<span class="kw-2">&amp;</span><span class="self">self</span>, id: uuid::Uuid, endpoint: Endpoint, tok: Token) {
 <a href=#76 id=76 data-nosnippet>76</a>        <span class="kw">match </span><span class="self">self</span>.state.servers.entry(id) {
 <a href=#77 id=77 data-nosnippet>77</a>            dashmap::Entry::Vacant(ve) =&gt; {
-<a href=#78 id=78 data-nosnippet>78</a>                ve.insert((endpoint, ts));
+<a href=#78 id=78 data-nosnippet>78</a>                ve.insert((endpoint, tok));
 <a href=#79 id=79 data-nosnippet>79</a>                <span class="self">self</span>.send(Mutation::Upsert(id));
 <a href=#80 id=80 data-nosnippet>80</a>            }
 <a href=#81 id=81 data-nosnippet>81</a>            dashmap::Entry::Occupied(<span class="kw-2">mut </span>oc) =&gt; {
@@ -86,12 +86,12 @@
 <a href=#86 id=86 data-nosnippet>86</a>                </span><span class="kw">if </span>v.<span class="number">0 </span>!= endpoint {
 <a href=#87 id=87 data-nosnippet>87</a>                    <span class="macro">tracing::warn!</span>(%id, old = %v.<span class="number">0</span>, new = %endpoint, <span class="string">"uuid endpoint has changed, replacing the endpoint"</span>);
 <a href=#88 id=88 data-nosnippet>88</a>                    <span class="self">self</span>.send(Mutation::Remove(std::mem::replace(<span class="kw-2">&amp;mut </span>v.<span class="number">0</span>, endpoint)));
-<a href=#89 id=89 data-nosnippet>89</a>                    v.<span class="number">1 </span>= ts;
+<a href=#89 id=89 data-nosnippet>89</a>                    v.<span class="number">1 </span>= tok;
 <a href=#90 id=90 data-nosnippet>90</a>                    <span class="self">self</span>.send(Mutation::Upsert(id));
-<a href=#91 id=91 data-nosnippet>91</a>                } <span class="kw">else if </span>v.<span class="number">1 </span>== ts {
-<a href=#92 id=92 data-nosnippet>92</a>                    <span class="macro">tracing::debug!</span>(%id, %endpoint, <span class="string">"ignoring server upsert, token set is the same"</span>);
+<a href=#91 id=91 data-nosnippet>91</a>                } <span class="kw">else if </span>v.<span class="number">1 </span>== tok {
+<a href=#92 id=92 data-nosnippet>92</a>                    <span class="macro">tracing::debug!</span>(%id, %endpoint, <span class="string">"ignoring server upsert, token is the same"</span>);
 <a href=#93 id=93 data-nosnippet>93</a>                } <span class="kw">else </span>{
-<a href=#94 id=94 data-nosnippet>94</a>                    v.<span class="number">1 </span>= ts;
+<a href=#94 id=94 data-nosnippet>94</a>                    v.<span class="number">1 </span>= tok;
 <a href=#95 id=95 data-nosnippet>95</a>                    <span class="self">self</span>.send(Mutation::Update(id));
 <a href=#96 id=96 data-nosnippet>96</a>                }
 <a href=#97 id=97 data-nosnippet>97</a>            }
@@ -104,7 +104,7 @@
 <a href=#104 id=104 data-nosnippet>104</a>    /// is essentially a full state reset, so this can both add, update, and
 <a href=#105 id=105 data-nosnippet>105</a>    /// delete servers
 <a href=#106 id=106 data-nosnippet>106</a>    </span><span class="attr">#[inline]
-<a href=#107 id=107 data-nosnippet>107</a>    </span><span class="kw">pub fn </span>replace(<span class="kw-2">&amp;</span><span class="self">self</span>, set: BTreeMap&lt;uuid::Uuid, (Endpoint, TokenSet)&gt;) {
+<a href=#107 id=107 data-nosnippet>107</a>    </span><span class="kw">pub fn </span>replace(<span class="kw-2">&amp;</span><span class="self">self</span>, set: BTreeMap&lt;uuid::Uuid, (Endpoint, Token)&gt;) {
 <a href=#108 id=108 data-nosnippet>108</a>        <span class="comment">// Remove servers that aren't part of the replacement set
 <a href=#109 id=109 data-nosnippet>109</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>to_remove = Vec::new();
 <a href=#110 id=110 data-nosnippet>110</a>        <span class="kw">for </span>entry <span class="kw">in </span><span class="self">self</span>.state.servers.iter() {
@@ -167,7 +167,7 @@
 <a href=#167 id=167 data-nosnippet>167</a>                    <span class="self">self</span>.upserts.push(v1::ServerUpsert {
 <a href=#168 id=168 data-nosnippet>168</a>                        endpoint: server.<span class="number">0</span>.clone(),
 <a href=#169 id=169 data-nosnippet>169</a>                        icao: <span class="self">self</span>.icao,
-<a href=#170 id=170 data-nosnippet>170</a>                        tokens: server.<span class="number">1</span>.clone(),
+<a href=#170 id=170 data-nosnippet>170</a>                        token: server.<span class="number">1</span>.clone(),
 <a href=#171 id=171 data-nosnippet>171</a>                    });
 <a href=#172 id=172 data-nosnippet>172</a>                }
 <a href=#173 id=173 data-nosnippet>173</a>            }
@@ -175,7 +175,7 @@
 <a href=#175 id=175 data-nosnippet>175</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(server) = state.servers.get(<span class="kw-2">&amp;</span>id) {
 <a href=#176 id=176 data-nosnippet>176</a>                    <span class="self">self</span>.updates.push(v1::ServerUpdate {
 <a href=#177 id=177 data-nosnippet>177</a>                        endpoint: server.<span class="number">0</span>.clone(),
-<a href=#178 id=178 data-nosnippet>178</a>                        tokens: <span class="prelude-val">Some</span>(server.<span class="number">1</span>.clone()),
+<a href=#178 id=178 data-nosnippet>178</a>                        token: <span class="prelude-val">Some</span>(server.<span class="number">1</span>.clone()),
 <a href=#179 id=179 data-nosnippet>179</a>                        icao: <span class="prelude-val">None</span>,
 <a href=#180 id=180 data-nosnippet>180</a>                    });
 <a href=#181 id=181 data-nosnippet>181</a>                }
@@ -206,13 +206,13 @@
 <a href=#206 id=206 data-nosnippet>206</a>
 <a href=#207 id=207 data-nosnippet>207</a><span class="attr">#[derive(Default)]
 <a href=#208 id=208 data-nosnippet>208</a></span><span class="kw">pub struct </span>LocalState {
-<a href=#209 id=209 data-nosnippet>209</a>    servers: dashmap::DashMap&lt;uuid::Uuid, (Endpoint, TokenSet)&gt;,
+<a href=#209 id=209 data-nosnippet>209</a>    servers: dashmap::DashMap&lt;uuid::Uuid, (Endpoint, Token)&gt;,
 <a href=#210 id=210 data-nosnippet>210</a>}
 <a href=#211 id=211 data-nosnippet>211</a>
 <a href=#212 id=212 data-nosnippet>212</a><span class="kw">impl </span>LocalState {
-<a href=#213 id=213 data-nosnippet>213</a>    <span class="doccomment">/// For testing, converts the current state to and endpoint -&gt; tokenset map
+<a href=#213 id=213 data-nosnippet>213</a>    <span class="doccomment">/// For testing, converts the current state to an endpoint -&gt; token map
 <a href=#214 id=214 data-nosnippet>214</a>    </span><span class="attr">#[inline]
-<a href=#215 id=215 data-nosnippet>215</a>    </span><span class="kw">pub fn </span>to_map(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; BTreeMap&lt;Endpoint, TokenSet&gt; {
+<a href=#215 id=215 data-nosnippet>215</a>    </span><span class="kw">pub fn </span>to_map(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; BTreeMap&lt;Endpoint, Token&gt; {
 <a href=#216 id=216 data-nosnippet>216</a>        <span class="self">self</span>.servers
 <a href=#217 id=217 data-nosnippet>217</a>            .iter()
 <a href=#218 id=218 data-nosnippet>218</a>            .map(|srv| (srv.<span class="number">0</span>.clone(), srv.<span class="number">1</span>.clone()))
@@ -276,7 +276,7 @@
 <a href=#276 id=276 data-nosnippet>276</a>            upserts.push(v1::ServerUpsert {
 <a href=#277 id=277 data-nosnippet>277</a>                endpoint: entry.<span class="number">0</span>.clone(),
 <a href=#278 id=278 data-nosnippet>278</a>                icao,
-<a href=#279 id=279 data-nosnippet>279</a>                tokens: entry.<span class="number">1</span>.clone(),
+<a href=#279 id=279 data-nosnippet>279</a>                token: entry.<span class="number">1</span>.clone(),
 <a href=#280 id=280 data-nosnippet>280</a>            });
 <a href=#281 id=281 data-nosnippet>281</a>        }
 <a href=#282 id=282 data-nosnippet>282</a>

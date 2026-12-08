@@ -238,12 +238,12 @@
 <a href=#238 id=238 data-nosnippet>238</a>}
 <a href=#239 id=239 data-nosnippet>239</a>
 <a href=#240 id=240 data-nosnippet>240</a><span class="attr">#[inline]
-<a href=#241 id=241 data-nosnippet>241</a></span><span class="kw">fn </span>get_simple_endpoint_and_token_set(
+<a href=#241 id=241 data-nosnippet>241</a></span><span class="kw">fn </span>get_simple_endpoint_and_token(
 <a href=#242 id=242 data-nosnippet>242</a>    endpoint: <span class="kw-2">&amp;</span><span class="kw">crate</span>::net::endpoint::Endpoint,
-<a href=#243 id=243 data-nosnippet>243</a>) -&gt; (quilkin_types::Endpoint, quilkin_types::TokenSet) {
+<a href=#243 id=243 data-nosnippet>243</a>) -&gt; (quilkin_types::Endpoint, quilkin_types::Token) {
 <a href=#244 id=244 data-nosnippet>244</a>    (
 <a href=#245 id=245 data-nosnippet>245</a>        quilkin_types::Endpoint::new(endpoint.address.host.clone(), endpoint.address.port),
-<a href=#246 id=246 data-nosnippet>246</a>        endpoint.metadata.known.tokens.clone(),
+<a href=#246 id=246 data-nosnippet>246</a>        endpoint.metadata.known.token.clone(),
 <a href=#247 id=247 data-nosnippet>247</a>    )
 <a href=#248 id=248 data-nosnippet>248</a>}
 <a href=#249 id=249 data-nosnippet>249</a>
@@ -289,8 +289,8 @@
 <a href=#289 id=289 data-nosnippet>289</a>
 <a href=#290 id=290 data-nosnippet>290</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(mutator) = <span class="self">self</span>.mutator.as_ref() {
 <a href=#291 id=291 data-nosnippet>291</a>                    <span class="kw">if let </span><span class="prelude-val">Some</span>(uid) = uid {
-<a href=#292 id=292 data-nosnippet>292</a>                        <span class="kw">let </span>(ep, ts) = get_simple_endpoint_and_token_set(<span class="kw-2">&amp;</span>endpoint);
-<a href=#293 id=293 data-nosnippet>293</a>                        mutator.upsert_server(uid, ep, ts);
+<a href=#292 id=292 data-nosnippet>292</a>                        <span class="kw">let </span>(ep, tok) = get_simple_endpoint_and_token(<span class="kw-2">&amp;</span>endpoint);
+<a href=#293 id=293 data-nosnippet>293</a>                        mutator.upsert_server(uid, ep, tok);
 <a href=#294 id=294 data-nosnippet>294</a>                    } <span class="kw">else </span>{
 <a href=#295 id=295 data-nosnippet>295</a>                        <span class="macro">tracing::warn!</span>(namespace=%<span class="self">self</span>.namespace, <span class="string">"apply event gameserverspec did not specify a valid UID"</span>);
 <a href=#296 id=296 data-nosnippet>296</a>                    }
@@ -332,7 +332,7 @@
 <a href=#332 id=332 data-nosnippet>332</a>                            <span class="kw">let </span><span class="prelude-val">Some</span>(uid) = uid <span class="kw">else </span>{
 <a href=#333 id=333 data-nosnippet>333</a>                                <span class="kw">return </span><span class="prelude-val">None</span>;
 <a href=#334 id=334 data-nosnippet>334</a>                            };
-<a href=#335 id=335 data-nosnippet>335</a>                            <span class="kw">let </span>data = get_simple_endpoint_and_token_set(ep);
+<a href=#335 id=335 data-nosnippet>335</a>                            <span class="kw">let </span>data = get_simple_endpoint_and_token(ep);
 <a href=#336 id=336 data-nosnippet>336</a>                            <span class="prelude-val">Some</span>((<span class="kw-2">*</span>uid, data))
 <a href=#337 id=337 data-nosnippet>337</a>                        })
 <a href=#338 id=338 data-nosnippet>338</a>                        .collect();

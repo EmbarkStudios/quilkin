@@ -4,8 +4,8 @@
 <a href=#4 id=4 data-nosnippet>4</a>    endpoint varchar(264) not null primary key,
 <a href=#5 id=5 data-nosnippet>5</a>    -- icao code
 <a href=#6 id=6 data-nosnippet>6</a>    icao char(4) not null default 'XXXX',
-<a href=#7 id=7 data-nosnippet>7</a>    -- Token set. Since SQLite does not support arrays, we use a base64 encoded binary blob
-<a href=#8 id=8 data-nosnippet>8</a>    tokens text,
+<a href=#7 id=7 data-nosnippet>7</a>    -- Token, base64 encoded
+<a href=#8 id=8 data-nosnippet>8</a>    token text,
 <a href=#9 id=9 data-nosnippet>9</a>    -- The JSONB set of peers that contributed this server
 <a href=#10 id=10 data-nosnippet>10</a>    contributors blob,
 <a href=#11 id=11 data-nosnippet>11</a>    -- The timestamp of the last contributors update, either insertion or deletion
@@ -35,7 +35,7 @@
 <a href=#35 id=35 data-nosnippet>35</a>    -- elements in each coordinate vector; 0 until the node has solved one. A
 <a href=#36 id=36 data-nosnippet>36</a>    -- reader MUST skip a row whose dim differs from its own
 <a href=#37 id=37 data-nosnippet>37</a>    dim int not null default 0,
-<a href=#38 id=38 data-nosnippet>38</a>    -- base64 of dim little endian f64s, as servers.tokens does for binary
+<a href=#38 id=38 data-nosnippet>38</a>    -- base64 of dim little endian f64s, as servers.token does for binary
 <a href=#39 id=39 data-nosnippet>39</a>    outgoing text,
 <a href=#40 id=40 data-nosnippet>40</a>    incoming text,
 <a href=#41 id=41 data-nosnippet>41</a>    -- the solve round the vectors came from, increasing per node

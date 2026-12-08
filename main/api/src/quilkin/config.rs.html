@@ -1196,168 +1196,162 @@
 <a href=#1196 id=1196 data-nosnippet>1196</a>                .is_none()
 <a href=#1197 id=1197 data-nosnippet>1197</a>        );
 <a href=#1198 id=1198 data-nosnippet>1198</a>        <span class="comment">// Routable until the reaper takes them
-<a href=#1199 id=1199 data-nosnippet>1199</a>        </span><span class="macro">assert_eq!</span>(
-<a href=#1200 id=1200 data-nosnippet>1200</a>            relay.dyn_cfg.clusters().unwrap().read().num_of_endpoints(),
-<a href=#1201 id=1201 data-nosnippet>1201</a>            <span class="number">1
-<a href=#1202 id=1202 data-nosnippet>1202</a>        </span>);
-<a href=#1203 id=1203 data-nosnippet>1203</a>    }
-<a href=#1204 id=1204 data-nosnippet>1204</a>
-<a href=#1205 id=1205 data-nosnippet>1205</a>    <span class="doccomment">/// Counter series outlive the peers they describe, so a peer's identity has
-<a href=#1206 id=1206 data-nosnippet>1206</a>    /// to be the one its stream announced. Taking it from each message leaves a
-<a href=#1207 id=1207 data-nosnippet>1207</a>    /// series behind for every pod that ever rolled.
-<a href=#1208 id=1208 data-nosnippet>1208</a>    </span><span class="attr">#[tokio::test]
-<a href=#1209 id=1209 data-nosnippet>1209</a>    </span><span class="kw">async fn </span>stream_counters_are_keyed_by_the_stream_not_the_message() {
-<a href=#1210 id=1210 data-nosnippet>1210</a>        <span class="kw">use </span>futures::StreamExt <span class="kw">as _</span>;
-<a href=#1211 id=1211 data-nosnippet>1211</a>
-<a href=#1212 id=1212 data-nosnippet>1212</a>        quilkin_xds::metrics::set_registry(<span class="kw">crate</span>::metrics::registry());
-<a href=#1213 id=1213 data-nosnippet>1213</a>
-<a href=#1214 id=1214 data-nosnippet>1214</a>        <span class="kw">let </span>relay = Config::new(
-<a href=#1215 id=1215 data-nosnippet>1215</a>            <span class="prelude-val">None</span>,
-<a href=#1216 id=1216 data-nosnippet>1216</a>            Default::default(),
-<a href=#1217 id=1217 data-nosnippet>1217</a>            <span class="kw-2">&amp;</span><span class="kw">crate</span>::Providers::default().fs(),
-<a href=#1218 id=1218 data-nosnippet>1218</a>            <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::Service::default().xds(),
-<a href=#1219 id=1219 data-nosnippet>1219</a>        );
-<a href=#1220 id=1220 data-nosnippet>1220</a>
-<a href=#1221 id=1221 data-nosnippet>1221</a>        <span class="comment">// One stream, whose messages name a different sender each time, as an
-<a href=#1222 id=1222 data-nosnippet>1222</a>        // agent does across a pod replacement
-<a href=#1223 id=1223 data-nosnippet>1223</a>        </span><span class="kw">let </span>from = |sender: <span class="kw-2">&amp;</span>str| {
-<a href=#1224 id=1224 data-nosnippet>1224</a>            <span class="prelude-val">Ok</span>(quilkin_xds::discovery::DeltaDiscoveryResponse {
-<a href=#1225 id=1225 data-nosnippet>1225</a>                type_url: xds::DATACENTER_TYPE.into(),
-<a href=#1226 id=1226 data-nosnippet>1226</a>                control_plane: <span class="prelude-val">Some</span>(quilkin_xds::core::ControlPlane {
-<a href=#1227 id=1227 data-nosnippet>1227</a>                    identifier: sender.into(),
-<a href=#1228 id=1228 data-nosnippet>1228</a>                }),
-<a href=#1229 id=1229 data-nosnippet>1229</a>                ..Default::default()
-<a href=#1230 id=1230 data-nosnippet>1230</a>            })
-<a href=#1231 id=1231 data-nosnippet>1231</a>        };
-<a href=#1232 id=1232 data-nosnippet>1232</a>
-<a href=#1233 id=1233 data-nosnippet>1233</a>        <span class="kw">let </span><span class="kw-2">mut </span>acks = quilkin_xds::config::handle_delta_discovery_responses(
-<a href=#1234 id=1234 data-nosnippet>1234</a>            <span class="string">"the-stream"</span>.to_owned(),
-<a href=#1235 id=1235 data-nosnippet>1235</a>            futures::stream::iter([from(<span class="string">"pod-a"</span>), from(<span class="string">"pod-b"</span>)]),
-<a href=#1236 id=1236 data-nosnippet>1236</a>            Arc::new(relay),
-<a href=#1237 id=1237 data-nosnippet>1237</a>            Arc::new(quilkin_xds::config::LocalVersions::new(
-<a href=#1238 id=1238 data-nosnippet>1238</a>                [xds::DATACENTER_TYPE].into_iter(),
-<a href=#1239 id=1239 data-nosnippet>1239</a>            )),
-<a href=#1240 id=1240 data-nosnippet>1240</a>            <span class="prelude-val">None</span>,
-<a href=#1241 id=1241 data-nosnippet>1241</a>            <span class="prelude-val">None</span>,
-<a href=#1242 id=1242 data-nosnippet>1242</a>        );
-<a href=#1243 id=1243 data-nosnippet>1243</a>        <span class="kw">while </span>acks.next().<span class="kw">await</span>.is_some() {}
-<a href=#1244 id=1244 data-nosnippet>1244</a>
-<a href=#1245 id=1245 data-nosnippet>1245</a>        <span class="kw">let </span>peers = labelled_peers(<span class="string">"xds_acks"</span>);
-<a href=#1246 id=1246 data-nosnippet>1246</a>        <span class="macro">assert!</span>(peers.contains(<span class="kw-2">&amp;</span><span class="string">"the-stream"</span>.to_owned()), <span class="string">"{peers:?}"</span>);
-<a href=#1247 id=1247 data-nosnippet>1247</a>        <span class="kw">for </span>message_sender <span class="kw">in </span>[<span class="string">"pod-a"</span>, <span class="string">"pod-b"</span>] {
-<a href=#1248 id=1248 data-nosnippet>1248</a>            <span class="macro">assert!</span>(
-<a href=#1249 id=1249 data-nosnippet>1249</a>                !peers.contains(<span class="kw-2">&amp;</span>message_sender.to_owned()),
-<a href=#1250 id=1250 data-nosnippet>1250</a>                <span class="string">"a message's sender became a series: {peers:?}"
-<a href=#1251 id=1251 data-nosnippet>1251</a>            </span>);
-<a href=#1252 id=1252 data-nosnippet>1252</a>        }
-<a href=#1253 id=1253 data-nosnippet>1253</a>    }
-<a href=#1254 id=1254 data-nosnippet>1254</a>
-<a href=#1255 id=1255 data-nosnippet>1255</a>    <span class="doccomment">/// A locality another address owns is held, not rejected, and must not be
-<a href=#1256 id=1256 data-nosnippet>1256</a>    /// recorded as delivered, or the agent that offered it is never asked again
-<a href=#1257 id=1257 data-nosnippet>1257</a>    /// and the relay serves the departed owner's endpoints indefinitely.
-<a href=#1258 id=1258 data-nosnippet>1258</a>    </span><span class="attr">#[test]
-<a href=#1259 id=1259 data-nosnippet>1259</a>    </span><span class="kw">fn </span>a_held_back_locality_is_not_reported_as_delivered() {
-<a href=#1260 id=1260 data-nosnippet>1260</a>        <span class="kw">let </span>source = Config::new(
-<a href=#1261 id=1261 data-nosnippet>1261</a>            <span class="prelude-val">None</span>,
-<a href=#1262 id=1262 data-nosnippet>1262</a>            Default::default(),
-<a href=#1263 id=1263 data-nosnippet>1263</a>            <span class="kw-2">&amp;</span><span class="kw">crate</span>::Providers::default().fs(),
-<a href=#1264 id=1264 data-nosnippet>1264</a>            <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::Service::default().xds(),
-<a href=#1265 id=1265 data-nosnippet>1265</a>        );
-<a href=#1266 id=1266 data-nosnippet>1266</a>        <span class="kw">let </span>(relay, _db) = relay_with_db();
-<a href=#1267 id=1267 data-nosnippet>1267</a>
-<a href=#1268 id=1268 data-nosnippet>1268</a>        <span class="kw">let </span>locality = <span class="kw">crate</span>::net::endpoint::Locality::new(<span class="string">"agones"</span>, <span class="string">""</span>, <span class="string">""</span>);
-<a href=#1269 id=1269 data-nosnippet>1269</a>        source.dyn_cfg.clusters().unwrap().read().insert(
-<a href=#1270 id=1270 data-nosnippet>1270</a>            <span class="prelude-val">None</span>,
-<a href=#1271 id=1271 data-nosnippet>1271</a>            <span class="prelude-val">Some</span>(locality),
-<a href=#1272 id=1272 data-nosnippet>1272</a>            [gameserver(<span class="string">"203.0.113.1:7777"</span>)].into(),
-<a href=#1273 id=1273 data-nosnippet>1273</a>        );
-<a href=#1274 id=1274 data-nosnippet>1274</a>
-<a href=#1275 id=1275 data-nosnippet>1275</a>        <span class="kw">let </span>client_state = quilkin_xds::config::ClientState::new(xds::CLUSTER_TYPE.into());
-<a href=#1276 id=1276 data-nosnippet>1276</a>        <span class="kw">let </span>offer = source.delta_discovery_request(<span class="kw-2">&amp;</span>client_state).unwrap();
-<a href=#1277 id=1277 data-nosnippet>1277</a>        <span class="kw">let </span>resources = || offer.resources.clone();
+<a href=#1199 id=1199 data-nosnippet>1199</a>        </span><span class="macro">assert_eq!</span>(relay.dyn_cfg.clusters().unwrap().read().num_endpoints(), <span class="number">1</span>);
+<a href=#1200 id=1200 data-nosnippet>1200</a>    }
+<a href=#1201 id=1201 data-nosnippet>1201</a>
+<a href=#1202 id=1202 data-nosnippet>1202</a>    <span class="doccomment">/// Counter series outlive the peers they describe, so a peer's identity has
+<a href=#1203 id=1203 data-nosnippet>1203</a>    /// to be the one its stream announced. Taking it from each message leaves a
+<a href=#1204 id=1204 data-nosnippet>1204</a>    /// series behind for every pod that ever rolled.
+<a href=#1205 id=1205 data-nosnippet>1205</a>    </span><span class="attr">#[tokio::test]
+<a href=#1206 id=1206 data-nosnippet>1206</a>    </span><span class="kw">async fn </span>stream_counters_are_keyed_by_the_stream_not_the_message() {
+<a href=#1207 id=1207 data-nosnippet>1207</a>        <span class="kw">use </span>futures::StreamExt <span class="kw">as _</span>;
+<a href=#1208 id=1208 data-nosnippet>1208</a>
+<a href=#1209 id=1209 data-nosnippet>1209</a>        quilkin_xds::metrics::set_registry(<span class="kw">crate</span>::metrics::registry());
+<a href=#1210 id=1210 data-nosnippet>1210</a>
+<a href=#1211 id=1211 data-nosnippet>1211</a>        <span class="kw">let </span>relay = Config::new(
+<a href=#1212 id=1212 data-nosnippet>1212</a>            <span class="prelude-val">None</span>,
+<a href=#1213 id=1213 data-nosnippet>1213</a>            Default::default(),
+<a href=#1214 id=1214 data-nosnippet>1214</a>            <span class="kw-2">&amp;</span><span class="kw">crate</span>::Providers::default().fs(),
+<a href=#1215 id=1215 data-nosnippet>1215</a>            <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::Service::default().xds(),
+<a href=#1216 id=1216 data-nosnippet>1216</a>        );
+<a href=#1217 id=1217 data-nosnippet>1217</a>
+<a href=#1218 id=1218 data-nosnippet>1218</a>        <span class="comment">// One stream, whose messages name a different sender each time, as an
+<a href=#1219 id=1219 data-nosnippet>1219</a>        // agent does across a pod replacement
+<a href=#1220 id=1220 data-nosnippet>1220</a>        </span><span class="kw">let </span>from = |sender: <span class="kw-2">&amp;</span>str| {
+<a href=#1221 id=1221 data-nosnippet>1221</a>            <span class="prelude-val">Ok</span>(quilkin_xds::discovery::DeltaDiscoveryResponse {
+<a href=#1222 id=1222 data-nosnippet>1222</a>                type_url: xds::DATACENTER_TYPE.into(),
+<a href=#1223 id=1223 data-nosnippet>1223</a>                control_plane: <span class="prelude-val">Some</span>(quilkin_xds::core::ControlPlane {
+<a href=#1224 id=1224 data-nosnippet>1224</a>                    identifier: sender.into(),
+<a href=#1225 id=1225 data-nosnippet>1225</a>                }),
+<a href=#1226 id=1226 data-nosnippet>1226</a>                ..Default::default()
+<a href=#1227 id=1227 data-nosnippet>1227</a>            })
+<a href=#1228 id=1228 data-nosnippet>1228</a>        };
+<a href=#1229 id=1229 data-nosnippet>1229</a>
+<a href=#1230 id=1230 data-nosnippet>1230</a>        <span class="kw">let </span><span class="kw-2">mut </span>acks = quilkin_xds::config::handle_delta_discovery_responses(
+<a href=#1231 id=1231 data-nosnippet>1231</a>            <span class="string">"the-stream"</span>.to_owned(),
+<a href=#1232 id=1232 data-nosnippet>1232</a>            futures::stream::iter([from(<span class="string">"pod-a"</span>), from(<span class="string">"pod-b"</span>)]),
+<a href=#1233 id=1233 data-nosnippet>1233</a>            Arc::new(relay),
+<a href=#1234 id=1234 data-nosnippet>1234</a>            Arc::new(quilkin_xds::config::LocalVersions::new(
+<a href=#1235 id=1235 data-nosnippet>1235</a>                [xds::DATACENTER_TYPE].into_iter(),
+<a href=#1236 id=1236 data-nosnippet>1236</a>            )),
+<a href=#1237 id=1237 data-nosnippet>1237</a>            <span class="prelude-val">None</span>,
+<a href=#1238 id=1238 data-nosnippet>1238</a>            <span class="prelude-val">None</span>,
+<a href=#1239 id=1239 data-nosnippet>1239</a>        );
+<a href=#1240 id=1240 data-nosnippet>1240</a>        <span class="kw">while </span>acks.next().<span class="kw">await</span>.is_some() {}
+<a href=#1241 id=1241 data-nosnippet>1241</a>
+<a href=#1242 id=1242 data-nosnippet>1242</a>        <span class="kw">let </span>peers = labelled_peers(<span class="string">"xds_acks"</span>);
+<a href=#1243 id=1243 data-nosnippet>1243</a>        <span class="macro">assert!</span>(peers.contains(<span class="kw-2">&amp;</span><span class="string">"the-stream"</span>.to_owned()), <span class="string">"{peers:?}"</span>);
+<a href=#1244 id=1244 data-nosnippet>1244</a>        <span class="kw">for </span>message_sender <span class="kw">in </span>[<span class="string">"pod-a"</span>, <span class="string">"pod-b"</span>] {
+<a href=#1245 id=1245 data-nosnippet>1245</a>            <span class="macro">assert!</span>(
+<a href=#1246 id=1246 data-nosnippet>1246</a>                !peers.contains(<span class="kw-2">&amp;</span>message_sender.to_owned()),
+<a href=#1247 id=1247 data-nosnippet>1247</a>                <span class="string">"a message's sender became a series: {peers:?}"
+<a href=#1248 id=1248 data-nosnippet>1248</a>            </span>);
+<a href=#1249 id=1249 data-nosnippet>1249</a>        }
+<a href=#1250 id=1250 data-nosnippet>1250</a>    }
+<a href=#1251 id=1251 data-nosnippet>1251</a>
+<a href=#1252 id=1252 data-nosnippet>1252</a>    <span class="doccomment">/// A locality another address owns is held, not rejected, and must not be
+<a href=#1253 id=1253 data-nosnippet>1253</a>    /// recorded as delivered, or the agent that offered it is never asked again
+<a href=#1254 id=1254 data-nosnippet>1254</a>    /// and the relay serves the departed owner's endpoints indefinitely.
+<a href=#1255 id=1255 data-nosnippet>1255</a>    </span><span class="attr">#[test]
+<a href=#1256 id=1256 data-nosnippet>1256</a>    </span><span class="kw">fn </span>a_held_back_locality_is_not_reported_as_delivered() {
+<a href=#1257 id=1257 data-nosnippet>1257</a>        <span class="kw">let </span>source = Config::new(
+<a href=#1258 id=1258 data-nosnippet>1258</a>            <span class="prelude-val">None</span>,
+<a href=#1259 id=1259 data-nosnippet>1259</a>            Default::default(),
+<a href=#1260 id=1260 data-nosnippet>1260</a>            <span class="kw-2">&amp;</span><span class="kw">crate</span>::Providers::default().fs(),
+<a href=#1261 id=1261 data-nosnippet>1261</a>            <span class="kw-2">&amp;mut </span><span class="kw">crate</span>::Service::default().xds(),
+<a href=#1262 id=1262 data-nosnippet>1262</a>        );
+<a href=#1263 id=1263 data-nosnippet>1263</a>        <span class="kw">let </span>(relay, _db) = relay_with_db();
+<a href=#1264 id=1264 data-nosnippet>1264</a>
+<a href=#1265 id=1265 data-nosnippet>1265</a>        <span class="kw">let </span>locality = <span class="kw">crate</span>::net::endpoint::Locality::new(<span class="string">"agones"</span>, <span class="string">""</span>, <span class="string">""</span>);
+<a href=#1266 id=1266 data-nosnippet>1266</a>        source.dyn_cfg.clusters().unwrap().read().insert(
+<a href=#1267 id=1267 data-nosnippet>1267</a>            <span class="prelude-val">None</span>,
+<a href=#1268 id=1268 data-nosnippet>1268</a>            <span class="prelude-val">Some</span>(locality),
+<a href=#1269 id=1269 data-nosnippet>1269</a>            [gameserver(<span class="string">"203.0.113.1:7777"</span>)].into(),
+<a href=#1270 id=1270 data-nosnippet>1270</a>        );
+<a href=#1271 id=1271 data-nosnippet>1271</a>
+<a href=#1272 id=1272 data-nosnippet>1272</a>        <span class="kw">let </span>client_state = quilkin_xds::config::ClientState::new(xds::CLUSTER_TYPE.into());
+<a href=#1273 id=1273 data-nosnippet>1273</a>        <span class="kw">let </span>offer = source.delta_discovery_request(<span class="kw-2">&amp;</span>client_state).unwrap();
+<a href=#1274 id=1274 data-nosnippet>1274</a>        <span class="kw">let </span>resources = || offer.resources.clone();
+<a href=#1275 id=1275 data-nosnippet>1275</a>
+<a href=#1276 id=1276 data-nosnippet>1276</a>        <span class="kw">let </span>owner: std::net::IpAddr = <span class="string">"2001:db8::a"</span>.parse().unwrap();
+<a href=#1277 id=1277 data-nosnippet>1277</a>        <span class="kw">let </span>claimant: std::net::IpAddr = <span class="string">"2001:db8::b"</span>.parse().unwrap();
 <a href=#1278 id=1278 data-nosnippet>1278</a>
-<a href=#1279 id=1279 data-nosnippet>1279</a>        <span class="kw">let </span>owner: std::net::IpAddr = <span class="string">"2001:db8::a"</span>.parse().unwrap();
-<a href=#1280 id=1280 data-nosnippet>1280</a>        <span class="kw">let </span>claimant: std::net::IpAddr = <span class="string">"2001:db8::b"</span>.parse().unwrap();
-<a href=#1281 id=1281 data-nosnippet>1281</a>
-<a href=#1282 id=1282 data-nosnippet>1282</a>        <span class="macro">assert_eq!</span>(
-<a href=#1283 id=1283 data-nosnippet>1283</a>            Applied::All,
-<a href=#1284 id=1284 data-nosnippet>1284</a>            relay
-<a href=#1285 id=1285 data-nosnippet>1285</a>                .apply_delta(xds::CLUSTER_TYPE, resources(), <span class="kw-2">&amp;</span>[], <span class="prelude-val">Some</span>(owner))
-<a href=#1286 id=1286 data-nosnippet>1286</a>                .unwrap()
-<a href=#1287 id=1287 data-nosnippet>1287</a>        );
-<a href=#1288 id=1288 data-nosnippet>1288</a>        <span class="macro">assert_eq!</span>(
-<a href=#1289 id=1289 data-nosnippet>1289</a>            <span class="number">1</span>,
-<a href=#1290 id=1290 data-nosnippet>1290</a>            relay.dyn_cfg.clusters().unwrap().read().num_of_endpoints()
-<a href=#1291 id=1291 data-nosnippet>1291</a>        );
-<a href=#1292 id=1292 data-nosnippet>1292</a>
-<a href=#1293 id=1293 data-nosnippet>1293</a>        <span class="comment">// A second address offering the same locality is held until the owner's
-<a href=#1294 id=1294 data-nosnippet>1294</a>        // stream closes, and saying so is what gets it offered again
-<a href=#1295 id=1295 data-nosnippet>1295</a>        </span><span class="macro">assert_eq!</span>(
-<a href=#1296 id=1296 data-nosnippet>1296</a>            Applied::Partial,
-<a href=#1297 id=1297 data-nosnippet>1297</a>            relay
-<a href=#1298 id=1298 data-nosnippet>1298</a>                .apply_delta(xds::CLUSTER_TYPE, resources(), <span class="kw-2">&amp;</span>[], <span class="prelude-val">Some</span>(claimant))
-<a href=#1299 id=1299 data-nosnippet>1299</a>                .unwrap(),
-<a href=#1300 id=1300 data-nosnippet>1300</a>            <span class="string">"a held back locality was reported as delivered"
-<a href=#1301 id=1301 data-nosnippet>1301</a>        </span>);
-<a href=#1302 id=1302 data-nosnippet>1302</a>
-<a href=#1303 id=1303 data-nosnippet>1303</a>        <span class="comment">// Once the owner goes, the locality is free and the same offer lands
-<a href=#1304 id=1304 data-nosnippet>1304</a>        </span>quilkin_xds::config::Configuration::client_disconnected(<span class="kw-2">&amp;</span>relay, owner);
-<a href=#1305 id=1305 data-nosnippet>1305</a>        <span class="macro">assert_eq!</span>(
-<a href=#1306 id=1306 data-nosnippet>1306</a>            Applied::All,
-<a href=#1307 id=1307 data-nosnippet>1307</a>            relay
-<a href=#1308 id=1308 data-nosnippet>1308</a>                .apply_delta(xds::CLUSTER_TYPE, resources(), <span class="kw-2">&amp;</span>[], <span class="prelude-val">Some</span>(claimant))
-<a href=#1309 id=1309 data-nosnippet>1309</a>                .unwrap()
-<a href=#1310 id=1310 data-nosnippet>1310</a>        );
-<a href=#1311 id=1311 data-nosnippet>1311</a>    }
+<a href=#1279 id=1279 data-nosnippet>1279</a>        <span class="macro">assert_eq!</span>(
+<a href=#1280 id=1280 data-nosnippet>1280</a>            Applied::All,
+<a href=#1281 id=1281 data-nosnippet>1281</a>            relay
+<a href=#1282 id=1282 data-nosnippet>1282</a>                .apply_delta(xds::CLUSTER_TYPE, resources(), <span class="kw-2">&amp;</span>[], <span class="prelude-val">Some</span>(owner))
+<a href=#1283 id=1283 data-nosnippet>1283</a>                .unwrap()
+<a href=#1284 id=1284 data-nosnippet>1284</a>        );
+<a href=#1285 id=1285 data-nosnippet>1285</a>        <span class="macro">assert_eq!</span>(<span class="number">1</span>, relay.dyn_cfg.clusters().unwrap().read().num_endpoints());
+<a href=#1286 id=1286 data-nosnippet>1286</a>
+<a href=#1287 id=1287 data-nosnippet>1287</a>        <span class="comment">// A second address offering the same locality is held until the owner's
+<a href=#1288 id=1288 data-nosnippet>1288</a>        // stream closes, and saying so is what gets it offered again
+<a href=#1289 id=1289 data-nosnippet>1289</a>        </span><span class="macro">assert_eq!</span>(
+<a href=#1290 id=1290 data-nosnippet>1290</a>            Applied::Partial,
+<a href=#1291 id=1291 data-nosnippet>1291</a>            relay
+<a href=#1292 id=1292 data-nosnippet>1292</a>                .apply_delta(xds::CLUSTER_TYPE, resources(), <span class="kw-2">&amp;</span>[], <span class="prelude-val">Some</span>(claimant))
+<a href=#1293 id=1293 data-nosnippet>1293</a>                .unwrap(),
+<a href=#1294 id=1294 data-nosnippet>1294</a>            <span class="string">"a held back locality was reported as delivered"
+<a href=#1295 id=1295 data-nosnippet>1295</a>        </span>);
+<a href=#1296 id=1296 data-nosnippet>1296</a>
+<a href=#1297 id=1297 data-nosnippet>1297</a>        <span class="comment">// Once the owner goes, the locality is free and the same offer lands
+<a href=#1298 id=1298 data-nosnippet>1298</a>        </span>quilkin_xds::config::Configuration::client_disconnected(<span class="kw-2">&amp;</span>relay, owner);
+<a href=#1299 id=1299 data-nosnippet>1299</a>        <span class="macro">assert_eq!</span>(
+<a href=#1300 id=1300 data-nosnippet>1300</a>            Applied::All,
+<a href=#1301 id=1301 data-nosnippet>1301</a>            relay
+<a href=#1302 id=1302 data-nosnippet>1302</a>                .apply_delta(xds::CLUSTER_TYPE, resources(), <span class="kw-2">&amp;</span>[], <span class="prelude-val">Some</span>(claimant))
+<a href=#1303 id=1303 data-nosnippet>1303</a>                .unwrap()
+<a href=#1304 id=1304 data-nosnippet>1304</a>        );
+<a href=#1305 id=1305 data-nosnippet>1305</a>    }
+<a href=#1306 id=1306 data-nosnippet>1306</a>
+<a href=#1307 id=1307 data-nosnippet>1307</a>    <span class="doccomment">/// Phoenix retiring a datacenter leaves the relay without an ICAO for the
+<a href=#1308 id=1308 data-nosnippet>1308</a>    /// agent behind it, which is still connected and still feeding gameservers
+<a href=#1309 id=1309 data-nosnippet>1309</a>    </span><span class="attr">#[test]
+<a href=#1310 id=1310 data-nosnippet>1310</a>    </span><span class="kw">fn </span>gameservers_reach_the_database_without_a_known_datacenter() {
+<a href=#1311 id=1311 data-nosnippet>1311</a>        <span class="kw">let </span>(relay, <span class="kw-2">mut </span>db) = relay_with_db();
 <a href=#1312 id=1312 data-nosnippet>1312</a>
-<a href=#1313 id=1313 data-nosnippet>1313</a>    <span class="doccomment">/// Phoenix retiring a datacenter leaves the relay without an ICAO for the
-<a href=#1314 id=1314 data-nosnippet>1314</a>    /// agent behind it, which is still connected and still feeding gameservers
-<a href=#1315 id=1315 data-nosnippet>1315</a>    </span><span class="attr">#[test]
-<a href=#1316 id=1316 data-nosnippet>1316</a>    </span><span class="kw">fn </span>gameservers_reach_the_database_without_a_known_datacenter() {
-<a href=#1317 id=1317 data-nosnippet>1317</a>        <span class="kw">let </span>(relay, <span class="kw-2">mut </span>db) = relay_with_db();
-<a href=#1318 id=1318 data-nosnippet>1318</a>
-<a href=#1319 id=1319 data-nosnippet>1319</a>        <span class="comment">// No datacenter is registered for the agent
-<a href=#1320 id=1320 data-nosnippet>1320</a>        </span><span class="kw">let </span>agent = agent();
-<a href=#1321 id=1321 data-nosnippet>1321</a>        <span class="kw">let </span>locality = <span class="kw">crate</span>::net::endpoint::Locality::new(<span class="string">"agones"</span>, <span class="string">""</span>, <span class="string">""</span>);
-<a href=#1322 id=1322 data-nosnippet>1322</a>        <span class="kw">let </span>(kept, retired) = (
-<a href=#1323 id=1323 data-nosnippet>1323</a>            gameserver(<span class="string">"203.0.113.1:7777"</span>),
-<a href=#1324 id=1324 data-nosnippet>1324</a>            gameserver(<span class="string">"203.0.113.2:7777"</span>),
-<a href=#1325 id=1325 data-nosnippet>1325</a>        );
-<a href=#1326 id=1326 data-nosnippet>1326</a>
-<a href=#1327 id=1327 data-nosnippet>1327</a>        {
-<a href=#1328 id=1328 data-nosnippet>1328</a>            <span class="kw">let </span><span class="kw-2">mut </span>bridge = corro::Bridge::new(<span class="kw-2">&amp;</span>relay);
-<a href=#1329 id=1329 data-nosnippet>1329</a>            bridge.apply_changes(
-<a href=#1330 id=1330 data-nosnippet>1330</a>                <span class="prelude-val">Some</span>(agent),
-<a href=#1331 id=1331 data-nosnippet>1331</a>                <span class="prelude-val">Some</span>(locality.clone()),
-<a href=#1332 id=1332 data-nosnippet>1332</a>                <span class="prelude-val">None</span>,
-<a href=#1333 id=1333 data-nosnippet>1333</a>                cluster::EndpointSet::new([kept.clone(), retired].into()),
-<a href=#1334 id=1334 data-nosnippet>1334</a>            );
-<a href=#1335 id=1335 data-nosnippet>1335</a>        }
-<a href=#1336 id=1336 data-nosnippet>1336</a>        db.try_recv()
-<a href=#1337 id=1337 data-nosnippet>1337</a>            .expect(<span class="string">"an unknown datacenter withheld the gameservers"</span>);
-<a href=#1338 id=1338 data-nosnippet>1338</a>
-<a href=#1339 id=1339 data-nosnippet>1339</a>        {
-<a href=#1340 id=1340 data-nosnippet>1340</a>            <span class="kw">let </span><span class="kw-2">mut </span>bridge = corro::Bridge::new(<span class="kw-2">&amp;</span>relay);
-<a href=#1341 id=1341 data-nosnippet>1341</a>            bridge.apply_changes(
-<a href=#1342 id=1342 data-nosnippet>1342</a>                <span class="prelude-val">Some</span>(agent),
-<a href=#1343 id=1343 data-nosnippet>1343</a>                <span class="prelude-val">Some</span>(locality),
-<a href=#1344 id=1344 data-nosnippet>1344</a>                <span class="prelude-val">None</span>,
-<a href=#1345 id=1345 data-nosnippet>1345</a>                cluster::EndpointSet::new([kept].into()),
-<a href=#1346 id=1346 data-nosnippet>1346</a>            );
-<a href=#1347 id=1347 data-nosnippet>1347</a>        }
-<a href=#1348 id=1348 data-nosnippet>1348</a>        db.try_recv()
-<a href=#1349 id=1349 data-nosnippet>1349</a>            .expect(<span class="string">"an unknown datacenter withheld the gameserver that went away"</span>);
-<a href=#1350 id=1350 data-nosnippet>1350</a>    }
-<a href=#1351 id=1351 data-nosnippet>1351</a>
-<a href=#1352 id=1352 data-nosnippet>1352</a>    <span class="doccomment">/// An agent registers its datacenter before it has anything to contribute
-<a href=#1353 id=1353 data-nosnippet>1353</a>    </span><span class="attr">#[test]
-<a href=#1354 id=1354 data-nosnippet>1354</a>    </span><span class="kw">fn </span>a_datacenter_reaches_the_database_before_any_gameservers() {
-<a href=#1355 id=1355 data-nosnippet>1355</a>        <span class="kw">let </span>(relay, <span class="kw-2">mut </span>db) = relay_with_db();
-<a href=#1356 id=1356 data-nosnippet>1356</a>
-<a href=#1357 id=1357 data-nosnippet>1357</a>        corro::Bridge::new(<span class="kw-2">&amp;</span>relay).insert_dc(agent(), datacenter());
-<a href=#1358 id=1358 data-nosnippet>1358</a>
-<a href=#1359 id=1359 data-nosnippet>1359</a>        db.try_recv()
-<a href=#1360 id=1360 data-nosnippet>1360</a>            .expect(<span class="string">"a datacenter with no gameservers never reached the database"</span>);
-<a href=#1361 id=1361 data-nosnippet>1361</a>    }
-<a href=#1362 id=1362 data-nosnippet>1362</a>}
+<a href=#1313 id=1313 data-nosnippet>1313</a>        <span class="comment">// No datacenter is registered for the agent
+<a href=#1314 id=1314 data-nosnippet>1314</a>        </span><span class="kw">let </span>agent = agent();
+<a href=#1315 id=1315 data-nosnippet>1315</a>        <span class="kw">let </span>locality = <span class="kw">crate</span>::net::endpoint::Locality::new(<span class="string">"agones"</span>, <span class="string">""</span>, <span class="string">""</span>);
+<a href=#1316 id=1316 data-nosnippet>1316</a>        <span class="kw">let </span>(kept, retired) = (
+<a href=#1317 id=1317 data-nosnippet>1317</a>            gameserver(<span class="string">"203.0.113.1:7777"</span>),
+<a href=#1318 id=1318 data-nosnippet>1318</a>            gameserver(<span class="string">"203.0.113.2:7777"</span>),
+<a href=#1319 id=1319 data-nosnippet>1319</a>        );
+<a href=#1320 id=1320 data-nosnippet>1320</a>
+<a href=#1321 id=1321 data-nosnippet>1321</a>        {
+<a href=#1322 id=1322 data-nosnippet>1322</a>            <span class="kw">let </span><span class="kw-2">mut </span>bridge = corro::Bridge::new(<span class="kw-2">&amp;</span>relay);
+<a href=#1323 id=1323 data-nosnippet>1323</a>            bridge.apply_changes(
+<a href=#1324 id=1324 data-nosnippet>1324</a>                <span class="prelude-val">Some</span>(agent),
+<a href=#1325 id=1325 data-nosnippet>1325</a>                <span class="prelude-val">Some</span>(locality.clone()),
+<a href=#1326 id=1326 data-nosnippet>1326</a>                <span class="prelude-val">None</span>,
+<a href=#1327 id=1327 data-nosnippet>1327</a>                cluster::EndpointSet::new([kept.clone(), retired].into()),
+<a href=#1328 id=1328 data-nosnippet>1328</a>            );
+<a href=#1329 id=1329 data-nosnippet>1329</a>        }
+<a href=#1330 id=1330 data-nosnippet>1330</a>        db.try_recv()
+<a href=#1331 id=1331 data-nosnippet>1331</a>            .expect(<span class="string">"an unknown datacenter withheld the gameservers"</span>);
+<a href=#1332 id=1332 data-nosnippet>1332</a>
+<a href=#1333 id=1333 data-nosnippet>1333</a>        {
+<a href=#1334 id=1334 data-nosnippet>1334</a>            <span class="kw">let </span><span class="kw-2">mut </span>bridge = corro::Bridge::new(<span class="kw-2">&amp;</span>relay);
+<a href=#1335 id=1335 data-nosnippet>1335</a>            bridge.apply_changes(
+<a href=#1336 id=1336 data-nosnippet>1336</a>                <span class="prelude-val">Some</span>(agent),
+<a href=#1337 id=1337 data-nosnippet>1337</a>                <span class="prelude-val">Some</span>(locality),
+<a href=#1338 id=1338 data-nosnippet>1338</a>                <span class="prelude-val">None</span>,
+<a href=#1339 id=1339 data-nosnippet>1339</a>                cluster::EndpointSet::new([kept].into()),
+<a href=#1340 id=1340 data-nosnippet>1340</a>            );
+<a href=#1341 id=1341 data-nosnippet>1341</a>        }
+<a href=#1342 id=1342 data-nosnippet>1342</a>        db.try_recv()
+<a href=#1343 id=1343 data-nosnippet>1343</a>            .expect(<span class="string">"an unknown datacenter withheld the gameserver that went away"</span>);
+<a href=#1344 id=1344 data-nosnippet>1344</a>    }
+<a href=#1345 id=1345 data-nosnippet>1345</a>
+<a href=#1346 id=1346 data-nosnippet>1346</a>    <span class="doccomment">/// An agent registers its datacenter before it has anything to contribute
+<a href=#1347 id=1347 data-nosnippet>1347</a>    </span><span class="attr">#[test]
+<a href=#1348 id=1348 data-nosnippet>1348</a>    </span><span class="kw">fn </span>a_datacenter_reaches_the_database_before_any_gameservers() {
+<a href=#1349 id=1349 data-nosnippet>1349</a>        <span class="kw">let </span>(relay, <span class="kw-2">mut </span>db) = relay_with_db();
+<a href=#1350 id=1350 data-nosnippet>1350</a>
+<a href=#1351 id=1351 data-nosnippet>1351</a>        corro::Bridge::new(<span class="kw-2">&amp;</span>relay).insert_dc(agent(), datacenter());
+<a href=#1352 id=1352 data-nosnippet>1352</a>
+<a href=#1353 id=1353 data-nosnippet>1353</a>        db.try_recv()
+<a href=#1354 id=1354 data-nosnippet>1354</a>            .expect(<span class="string">"a datacenter with no gameservers never reached the database"</span>);
+<a href=#1355 id=1355 data-nosnippet>1355</a>    }
+<a href=#1356 id=1356 data-nosnippet>1356</a>}
 </code></pre></div></section></main></body></html>
