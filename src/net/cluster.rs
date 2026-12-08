@@ -525,8 +525,8 @@ impl EndpointSet {
         subm: &mut corrosion::persistent::SubMetrics,
     ) -> (ChangeId, isize) {
         use corrosion::{
-            api::{TypedQueryEvent as tqe, sqlite::ChangeType},
             db::read::{self, FromSqlValue},
+            sql::{TypedQueryEvent as tqe, sqlite::ChangeType},
         };
 
         let start = self.endpoints.len() as isize;

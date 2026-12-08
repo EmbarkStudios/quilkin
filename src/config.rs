@@ -150,7 +150,7 @@ impl typemap_rev::TypeMapKey for NodeCapabilities {
 
 #[derive(Clone, Debug)]
 pub struct DbTx {
-    pub tx: tokio::sync::mpsc::UnboundedSender<Vec<corrosion::api::Statement>>,
+    pub tx: tokio::sync::mpsc::UnboundedSender<Vec<corrosion::sql::Statement>>,
 }
 
 impl typemap_rev::TypeMapKey for DbTx {
@@ -1036,7 +1036,7 @@ impl clap::ValueEnum for crate::config::AddrKind {
 mod tests {
     use super::*;
 
-    type Written = tokio::sync::mpsc::UnboundedReceiver<Vec<corrosion::api::Statement>>;
+    type Written = tokio::sync::mpsc::UnboundedReceiver<Vec<corrosion::sql::Statement>>;
 
     /// A relay, plus the statements its bridge hands to the database
     fn relay_with_db() -> (Config, Written) {
@@ -1174,11 +1174,11 @@ mod tests {
             .try_recv()
             .expect("the disconnect should have reached the database");
         let addressed = statements.iter().any(|statement| {
-            let corrosion::api::Statement::WithParams(_, params) = statement else {
+            let corrosion::sql::Statement::WithParams(_, params) = statement else {
                 return false;
             };
             params.iter().any(|param| {
-                matches!(param, corrosion::api::SqliteParam::Text(text) if *text == agent.to_string())
+                matches!(param, corrosion::sql::SqliteParam::Text(text) if *text == agent.to_string())
             })
         });
         assert!(

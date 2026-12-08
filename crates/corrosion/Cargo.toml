@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 async-trait.workspace = true
+bumpalo.workspace = true
 bytes.workspace = true
 camino.workspace = true
 compact_str.workspace = true

@@ -381,7 +381,7 @@ pub struct Service {
     #[clap(skip)]
     testing: bool,
     #[clap(skip)]
-    xds_to_corrosion: Option<tokio::sync::mpsc::UnboundedReceiver<Vec<corrosion::api::Statement>>>,
+    xds_to_corrosion: Option<tokio::sync::mpsc::UnboundedReceiver<Vec<corrosion::sql::Statement>>>,
 }
 
 pub type Finalizer = Box<dyn FnOnce() + Send>;
@@ -1524,7 +1524,7 @@ impl Service {
 
             async fn update_db(
                 btx: &BroadcastingTransactor,
-                statements: Vec<corrosion::api::Statement>,
+                statements: Vec<corrosion::sql::Statement>,
             ) {
                 let res = btx
                     .with_full_recovery(None, |tx| {

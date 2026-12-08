@@ -5,6 +5,7 @@ use crate::{
     Clock, Peer, db,
     db::SplitPoolReadExt,
     persistent::proto::{ExecResponse, ExecResult, v1 as p},
+    sql::Statement,
 };
 use corro_types::{
     actor::ActorId,
@@ -28,7 +29,7 @@ pub const DEFAULT_FULL_PURGE_COUNT: usize = 100;
 const MAX_WRITE_BATCH: usize = 64;
 
 struct PendingWrite {
-    statements: smallvec::SmallVec<[crate::api::Statement; 32]>,
+    statements: smallvec::SmallVec<[Statement; 32]>,
     start: Instant,
     response_tx: oneshot::Sender<ExecResponse>,
 }
@@ -274,7 +275,7 @@ impl BroadcastingTransactor {
     async fn commit_datacenter<const N: usize>(
         &self,
         peer: Peer,
-        dc: smallvec::SmallVec<[corro_api_types::Statement; N]>,
+        dc: smallvec::SmallVec<[Statement; N]>,
         ok_msg: &'static str,
         err_msg: &'static str,
     ) {
