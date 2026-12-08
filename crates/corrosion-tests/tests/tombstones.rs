@@ -79,7 +79,7 @@ async fn churn_does_not_grow_clock_tables() {
 
     let peer = SocketAddrV6::new(Ipv6Addr::LOCALHOST, 9001, 0, 0);
     let icao = IcaoCode::new_testing(*b"TEST");
-    let tokens = [[0u8; 4]; 1].into();
+    let tokens = [0u8; 4].into();
 
     let apply = async |stmts: smallvec::SmallVec<[corrosion::api::Statement; 32]>| {
         btx.make_broadcastable_changes(None, move |tx| {

@@ -231,7 +231,7 @@ async fn recover_space_purges_oldest_entries_by_cont_update() {
         for i in 0u32..5 {
             let ep = format!("|{}:{}", Ipv4Addr::from(i + 1), i + 1);
             tx.execute(
-                "INSERT INTO servers (endpoint, icao, tokens, contributors, cont_update) \
+                "INSERT INTO servers (endpoint, icao, token, contributors, cont_update) \
                  VALUES (?, 'XXXX', NULL, '{}', ?)",
                 rusqlite::params![ep, i as i64],
             )
@@ -269,7 +269,7 @@ async fn recover_space_purge_count_exceeding_rows_deletes_all() {
         for i in 0u32..3 {
             let ep = format!("|{}:{}", Ipv4Addr::from(i + 1), i + 1);
             tx.execute(
-                "INSERT INTO servers (endpoint, icao, tokens, contributors, cont_update) \
+                "INSERT INTO servers (endpoint, icao, token, contributors, cont_update) \
                  VALUES (?, 'XXXX', NULL, '{}', ?)",
                 rusqlite::params![ep, i as i64],
             )
@@ -353,7 +353,7 @@ async fn end_to_end_recovery_from_real_sqlite_full() {
                 write::Server::for_peer(peer, &mut v).upsert(
                     &ep,
                     quilkin_types::IcaoCode::new_testing(*b"TEST"),
-                    &[[0u8; 4]; 1].into(),
+                    &([0u8; 4].into()),
                 );
                 write::exec_interruptible(tx, &v).map_err(|source| ChangeError::Rusqlite {
                     source,
@@ -389,7 +389,7 @@ async fn end_to_end_recovery_from_real_sqlite_full() {
                     port: 9999,
                 },
                 quilkin_types::IcaoCode::new_testing(*b"RECV"),
-                &[[1u8; 4]; 1].into(),
+                &([1u8; 4].into()),
             );
             write::exec_interruptible(tx, &v).map_err(|source| ChangeError::Rusqlite {
                 source,

@@ -21,7 +21,7 @@ async fn exec_all<const N: usize>(v: &mut smallvec::SmallVec<[Statement; N]>, sp
 async fn read_server_row(id: usize, sp: &SplitPool) -> ServerRow {
     let conn = sp.read().await.unwrap();
     conn.query_row(
-        "SELECT endpoint,icao,tokens FROM servers WHERE rowid = ?",
+        "SELECT endpoint,icao,token FROM servers WHERE rowid = ?",
         [id],
         |row| {
             let v = vec![
@@ -51,7 +51,7 @@ fn make_row(i: u32) -> ServerRow {
     ServerRow {
         endpoint,
         icao: IcaoCode::new_testing(*b"BOOP"),
-        tokens: [i.to_ne_bytes()].into(),
+        token: i.to_ne_bytes().into(),
     }
 }
 
@@ -72,7 +72,7 @@ async fn prep(name: &str, count: u32) -> SplitPool {
             exec_all(s.statements, &sp).await;
         }
 
-        s.upsert(&row.endpoint, row.icao, &row.tokens);
+        s.upsert(&row.endpoint, row.icao, &row.token);
     }
 
     if !s.statements.is_empty() {
@@ -147,7 +147,7 @@ async fn collects_old_servers() {
                 port: 8888,
             },
             IcaoCode::new_testing([b'V'; 4]),
-            &[8888u64.to_ne_bytes()].into(),
+            &(8888u64.to_ne_bytes().into()),
         );
 
         exec_all(s.statements, &sp).await;
@@ -164,7 +164,7 @@ async fn collects_old_servers() {
     let only_row = {
         let conn = sp.read().await.unwrap();
         let statement = conn
-            .prepare("SELECT endpoint,icao,tokens,json(contributors) FROM servers")
+            .prepare("SELECT endpoint,icao,token,json(contributors) FROM servers")
             .unwrap();
         ct::query_to_string(statement, |sql, row| {
             row.add_cell(Cell::new(
@@ -175,7 +175,7 @@ async fn collects_old_servers() {
             row.add_cell(Cell::new(&sql.get::<_, String>(1).unwrap()));
             row.add_cell(Cell::new(&format!(
                 "{:?}",
-                read::deserialize_token_set(Some(&sql.get::<_, String>(2).unwrap())).unwrap()
+                read::deserialize_token(Some(&sql.get::<_, String>(2).unwrap())).unwrap()
             )));
             row.add_cell(Cell::new(
                 &serde_json::from_str::<serde_json::Value>(&sql.get::<_, String>(3).unwrap())
@@ -196,7 +196,7 @@ async fn updates_servers() {
     let only_row = async || {
         let conn = sp.read().await.unwrap();
         let statement = conn
-            .prepare("SELECT endpoint,icao,tokens FROM servers WHERE rowid = 1")
+            .prepare("SELECT endpoint,icao,token FROM servers WHERE rowid = 1")
             .unwrap();
         ct::query_to_string(statement, |sql, row| {
             row.add_cell(Cell::new(
@@ -207,7 +207,7 @@ async fn updates_servers() {
             row.add_cell(Cell::new(&sql.get::<_, String>(1).unwrap()));
             row.add_cell(Cell::new(&format!(
                 "{:?}",
-                read::deserialize_token_set(Some(&sql.get::<_, String>(2).unwrap())).unwrap()
+                read::deserialize_token(Some(&sql.get::<_, String>(2).unwrap())).unwrap()
             )));
         })
     };
@@ -232,7 +232,7 @@ async fn updates_servers() {
     // Update just the tokenset
     {
         let mut s = write::Server::for_peer(PREP_PEER, &mut v);
-        s.update(&ep, None, Some(&[[b'Z'; 20]; 1].into()));
+        s.update(&ep, None, Some(&([b'Z'; 20].into())));
         exec_all(s.statements, &sp).await;
     }
 
@@ -244,7 +244,7 @@ async fn updates_servers() {
         s.update(
             &ep,
             Some(IcaoCode::new_testing([b'Y'; 4])),
-            Some(&[[b'Y'; 10]; 1].into()),
+            Some(&([b'Y'; 10].into())),
         );
         exec_all(s.statements, &sp).await;
     }
@@ -478,8 +478,8 @@ async fn servers_survive_an_unknown_icao() {
     let mut v = smallvec::SmallVec::<[_; 4]>::new();
     {
         let mut s = write::Server::for_peer(PREP_PEER, &mut v);
-        s.upsert(&known.endpoint, None, &known.tokens);
-        s.upsert(&newcomer, None, &[5151u64.to_ne_bytes()].into());
+        s.upsert(&known.endpoint, None, &known.token);
+        s.upsert(&newcomer, None, &(5151u64.to_ne_bytes().into()));
         exec_all(s.statements, &sp).await;
     }
 
@@ -547,7 +547,7 @@ async fn server_changes_leave_the_datacenter_row_alone() {
         let mut srv = write::Server::for_peer(PREP_PEER, &mut v);
         for i in 0..64 {
             let row = make_row(i);
-            srv.upsert(&row.endpoint, row.icao, &row.tokens);
+            srv.upsert(&row.endpoint, row.icao, &row.token);
         }
         srv.remove_deferred(&make_row(0).endpoint);
         srv.remove_immediate(&make_row(1).endpoint);

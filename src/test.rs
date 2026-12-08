@@ -367,16 +367,10 @@ where
         .unwrap()]));
     let source = "127.0.0.1:90".parse().unwrap();
     let contents = b"hello";
-    let mut dest = Vec::new();
-    let mut context = ReadContext::new(
-        &endpoints,
-        source,
-        bytes::BytesMut::from(&contents[..]),
-        &mut dest,
-    );
+    let mut context = ReadContext::new(&endpoints, source, bytes::BytesMut::from(&contents[..]));
 
     filter.read(&mut context).unwrap();
-    assert!(context.destinations.is_empty());
+    assert!(context.destination.is_none());
     assert_eq!(endpoints.as_ref(), context.endpoints);
     assert_eq!(contents, &*context.contents);
 }

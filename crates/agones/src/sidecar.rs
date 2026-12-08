@@ -16,8 +16,7 @@
 
 #[cfg(test)]
 mod tests {
-    use crate::{Client, game_server, is_gameserver_ready, quilkin_config_map, quilkin_container};
-    use k8s_openapi::api::core::v1::{ConfigMap, ConfigMapVolumeSource, Volume};
+    use crate::{Client, game_server, is_gameserver_ready};
     use kube::{Api, ResourceExt, api::PostParams, runtime::wait::await_condition};
     use quilkin::{providers::k8s::agones::GameServer, test::TestHelper};
     use std::time::Duration;
@@ -57,89 +56,5 @@ mod tests {
             .expect("should receive packet")
             .unwrap();
         assert_eq!("ACK: hello\n", response);
-    }
-
-    #[tokio::test]
-    /// Testing Quilkin running as a sidecar next to a `GameServer`
-    async fn gameserver_sidecar() {
-        let client = Client::new().await;
-        let config_maps: Api<ConfigMap> = client.namespaced_api();
-        let gameservers: Api<GameServer> = client.namespaced_api();
-        let pp = PostParams::default();
-
-        // We'll append "sidecar", to prove the packet goes through the sidecar.
-        let config = r#"
-version: v1alpha1
-filters:
-  - name: quilkin.filters.concatenate.v1alpha1.Concatenate
-    config:
-        on_read: APPEND
-        on_write: DO_NOTHING
-        bytes: c2lkZWNhcg== # sidecar
-clusters:
-  - endpoints:
-    - address: 127.0.0.1:7654
-"#;
-
-        let config_map = config_maps
-            .create(&pp, &quilkin_config_map(config))
-            .await
-            .unwrap();
-        let mut gs = game_server();
-
-        // reset ports to point at the Quilkin sidecar
-        gs.spec.ports[0].container_port = Some(7777);
-        gs.spec.ports[0].container = Some("quilkin".into());
-
-        // set the gameserver container to the simple-game-server container.
-        let template = gs.spec.template.spec.as_mut().unwrap();
-        gs.spec.container = Some(template.containers[0].name.clone());
-
-        let mount_name = "config".to_string();
-        template.containers.push(quilkin_container(
-            &client,
-            Some(vec!["--service.udp".into(), "--provider.fs".into()]),
-            Some(mount_name.clone()),
-            true,
-        ));
-
-        template.volumes = Some(vec![Volume {
-            name: mount_name,
-            config_map: Some(ConfigMapVolumeSource {
-                name: config_map.name_unchecked(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }]);
-
-        let gs = gameservers.create(&pp, &gs).await.unwrap();
-        let name = gs.name_unchecked();
-        let ready = await_condition(gameservers.clone(), name.as_str(), is_gameserver_ready());
-
-        if timeout(Duration::from_secs(30), ready).await.is_err() {
-            crate::debug_pods(&client, "role=gameserver".into()).await;
-            panic!("GameServer should be ready");
-        }
-
-        let gs = gameservers.get(name.as_str()).await.unwrap();
-
-        let t = TestHelper::default();
-        let recv = t.open_socket_and_recv_single_packet().await;
-        let address = crate::gameserver_address(&gs);
-        recv.socket
-            .send_to(b"hello", address.parse::<std::net::SocketAddr>().unwrap())
-            .await
-            .unwrap();
-
-        let response = match timeout(Duration::from_secs(30), recv.packet_rx).await {
-            Ok(packet) => packet.unwrap(),
-            Err(_elapsed) => {
-                crate::debug_pods(&client, "role=gameserver".into()).await;
-                panic!(
-                    "timed out waiting for packet response from sidecar proxy at {address} (GameServer: {name})"
-                );
-            }
-        };
-        assert_eq!("ACK: hellosidecar\n", response);
     }
 }

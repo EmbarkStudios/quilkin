@@ -1,11 +1,11 @@
-use quilkin_types::{Endpoint, IcaoCode, TokenSet};
+use quilkin_types::{Endpoint, IcaoCode, Token};
 
 const HASH_SEED: i64 = 0xdeadbeef;
 
 #[derive(PartialEq, Clone, Debug)]
 struct ServerData {
     icao: IcaoCode,
-    tokens: TokenSet,
+    token: Token,
 }
 
 #[inline]
@@ -17,8 +17,8 @@ fn hash_token(token: &[u8]) -> u64 {
 pub struct Servers {
     /// The complete set of known server endpoints and their current state
     servers: dashmap::DashMap<Endpoint, ServerData, gxhash::GxBuildHasher>,
-    /// A mapping of hashed tokens to one or more endpoints
-    token_map: dashmap::DashMap<u64, Vec<Endpoint>>,
+    /// A mapping of hashed tokens to its endpoint
+    token_map: dashmap::DashMap<u64, Endpoint>,
 }
 
 impl typemap_rev::TypeMapKey for Servers {
@@ -28,89 +28,25 @@ impl typemap_rev::TypeMapKey for Servers {
 impl Servers {
     /// Upserts a server
     ///
-    /// Either inserts a new server and any associated tokens, or updates the
-    /// state of the server and associated tokens if it already exists
-    pub fn upsert(&self, server_endpoint: Endpoint, icao: IcaoCode, tokens: TokenSet) {
-        if let Some(mut current) = self.servers.get_mut(&server_endpoint) {
-            current.icao = icao;
-
-            // Remove tokens that are not in the new set
-            for old in current.tokens.0.difference(&tokens.0) {
-                let old = hash_token(old);
-                self.remove_endpoint_token(old, &server_endpoint);
-            }
-
-            // Add any new tokens
-            for new in tokens.0.difference(&current.tokens.0) {
-                let new = hash_token(new);
-                self.insert_endpoint_token(new, server_endpoint.clone());
-            }
-
-            current.tokens = tokens;
-        } else {
-            for tok in tokens.iter() {
-                let new = hash_token(tok);
-                self.insert_endpoint_token(new, server_endpoint.clone());
-            }
-
-            self.servers
-                .insert(server_endpoint, ServerData { icao, tokens });
-        }
+    /// Inserts or updates a server
+    #[inline]
+    pub fn upsert(&self, server_endpoint: Endpoint, icao: IcaoCode, token: Token) {
+        self.token_map
+            .insert(hash_token(&token), server_endpoint.clone());
+        self.servers
+            .insert(server_endpoint, ServerData { icao, token });
     }
 
     /// Removes a server
     ///
     /// Also removes the server from the token map
     #[inline]
-    pub fn remove(&self, server_endpoint: &Endpoint) -> Option<(IcaoCode, TokenSet)> {
+    pub fn remove(&self, server_endpoint: &Endpoint) -> Option<(IcaoCode, Token)> {
         let (_, sd) = self.servers.remove(server_endpoint)?;
 
-        for tok in &sd.tokens.0 {
-            let tok = hash_token(tok);
-            self.remove_endpoint_token(tok, server_endpoint);
-        }
+        self.token_map.remove(&hash_token(&sd.token));
 
-        Some((sd.icao, sd.tokens))
-    }
-
-    #[inline]
-    fn remove_endpoint_token(&self, hash: u64, ep: &Endpoint) {
-        // Note: keep this scoped! We remove the entry entirely if the token has
-        // no more endpoints, but the remove is in the same scope we could deadlock
-        {
-            let Some(mut eps) = self.token_map.get_mut(&hash) else {
-                return;
-            };
-
-            let Some(i) = eps.iter().position(|e| e == ep) else {
-                tracing::debug!(endpoint = %ep, "failed to find expected endpoint for token");
-                return;
-            };
-
-            if eps.len() != 1 {
-                eps.swap_remove(i);
-                return;
-            }
-        }
-
-        self.token_map.remove(&hash);
-    }
-
-    #[inline]
-    fn insert_endpoint_token(&self, hash: u64, ep: Endpoint) {
-        let mut eps = self.token_map.entry(hash).or_default();
-
-        // The calling code should protect against inserting the same endpoint for
-        // a token
-        #[cfg(debug_assertions)]
-        {
-            assert!(
-                !eps.iter().any(|curr| curr == &ep),
-                "attempted to insert the same endpoint {ep} for a token"
-            );
-        }
-
-        eps.push(ep);
+        Some((sd.icao, sd.token))
     }
 }
 

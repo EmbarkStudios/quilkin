@@ -190,7 +190,6 @@ impl<P: PacketMut> DownstreamPacket<'_, P> {
         worker_id: usize,
         config: &Arc<Config>,
         sessions: &S,
-        destinations: &mut Vec<crate::net::Destination>,
     ) {
         let payload_size = self.contents.len();
         tracing::trace!(
@@ -201,7 +200,7 @@ impl<P: PacketMut> DownstreamPacket<'_, P> {
         );
 
         let timer = metrics::processing_time(metrics::READ).start_timer();
-        if let Err(error) = self.process_inner(config, sessions, destinations) {
+        if let Err(error) = self.process_inner(config, sessions) {
             error.inc_system_errors_total(metrics::READ, &metrics::EMPTY);
             metrics::packets_dropped_total(
                 metrics::READ,
@@ -228,7 +227,6 @@ impl<P: PacketMut> DownstreamPacket<'_, P> {
         self,
         config: &Arc<Config>,
         sessions: &S,
-        destinations: &mut Vec<crate::net::Destination>,
     ) -> Result<(), PipelineError> {
         if self.contents.is_empty() && !self.allow_empty {
             empty_packet_dropped();
@@ -250,43 +248,32 @@ impl<P: PacketMut> DownstreamPacket<'_, P> {
         }
 
         let cm = clusters.clone_value();
-        let mut context = ReadContext::new(&cm, self.source.into(), self.contents, destinations);
+        let mut context = ReadContext::new(&cm, self.source.into(), self.contents);
         self.filters
             .read(&mut context)
             .map_err(PipelineError::Filter)?;
 
-        let ReadContext { contents, .. } = context;
+        let ReadContext {
+            contents,
+            destination,
+            ..
+        } = context;
 
-        if destinations.is_empty() {
+        let Some(dest) = destination else {
             return Ok(());
-        }
+        };
 
         // Similar to bytes::BytesMut::freeze, we turn the mutable pool buffer
         // into an immutable one with its own internal arc so it can be cloned
         // cheaply and returned to the pool once all references are dropped
         let contents = contents.freeze();
 
-        // A single destination is the most likely outcome for a typical workload
-        // so we can avoid an unnecessary buffer clone
-        if destinations.len() == 1
-            && let Some(dest) = destinations.pop()
-        {
-            let session_key = SessionKey {
-                source: self.source,
-                dest: dest.address.to_socket_addr()?,
-            };
+        let session_key = SessionKey {
+            source: self.source,
+            dest: dest.address.to_socket_addr()?,
+        };
 
-            sessions.send(session_key, contents, dest.cluster)?;
-        } else {
-            for dest in destinations.drain(0..) {
-                let session_key = SessionKey {
-                    source: self.source,
-                    dest: dest.address.to_socket_addr()?,
-                };
-
-                sessions.send(session_key, contents.clone(), dest.cluster)?;
-            }
-        }
+        sessions.send(session_key, contents, dest.cluster)?;
 
         Ok(())
     }
@@ -299,7 +286,6 @@ pub fn bench_process_packet(
     source: std::net::SocketAddr,
     config: &Arc<Config>,
     filter_chain: &crate::filters::FilterChain,
-    destinations: &mut Vec<crate::net::Destination>,
 ) {
     struct Noop;
     impl crate::net::sessions::SessionManager for Noop {
@@ -318,7 +304,7 @@ pub fn bench_process_packet(
         filters: filter_chain,
         allow_empty: true,
     }
-    .process(0, config, &Noop, destinations);
+    .process(0, config, &Noop);
 }
 
 /// Spawns a background task that sits in a loop, receiving packets from the passed in socket.
@@ -515,7 +501,7 @@ mod empty_packets {
             };
 
             packet
-                .process_inner(&config, &sessions, &mut Vec::new())
+                .process_inner(&config, &sessions)
                 .expect("an empty packet is dropped, not an error");
 
             assert_eq!(

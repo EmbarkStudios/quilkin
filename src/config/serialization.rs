@@ -264,7 +264,7 @@ mod tests {
                                 "address" : "127.0.0.1:26000",
                                 "metadata": {
                                     "quilkin.dev": {
-                                        "tokens": ["MXg3aWp5Ng==", "OGdqM3YyaQ=="],
+                                        "tokens": "MXg3aWp5Ng==",
                                     }
                                 }
                             },
@@ -292,10 +292,7 @@ mod tests {
                     Endpoint::with_metadata(
                         "127.0.0.1:26000".parse().unwrap(),
                         Metadata {
-                            tokens: vec!["1x7ijy6", "8gj3v2i"]
-                                .into_iter()
-                                .map(From::from)
-                                .collect(),
+                            token: b"1x7ijy6".into()
                         },
                     ),
                     Endpoint::with_metadata(
@@ -303,7 +300,7 @@ mod tests {
                             .parse()
                             .unwrap(),
                         Metadata {
-                            tokens: vec!["nkuy70x"].into_iter().map(From::from).collect(),
+                            token: b"nkuy70x".into()
                         },
                     ),
                 ]

@@ -4,7 +4,7 @@ use crate::{
     Peer,
     api::{SqliteParam, Statement},
 };
-use quilkin_types::{AddressKind, Endpoint, IcaoCode, TokenSet};
+use quilkin_types::{AddressKind, Endpoint, IcaoCode, Token};
 use rusqlite::Transaction;
 use sqlite_pool::InterruptibleTransaction;
 
@@ -14,62 +14,10 @@ pub trait ToSqlParam {
 
 pub type Statements<const N: usize> = smallvec::SmallVec<[Statement; N]>;
 
-impl ToSqlParam for TokenSet {
-    /// Converts a token set to a SQL parameter
-    ///
-    /// Due to the limitations imposed on us via JSON (binary data is cumbersome) and `SQLite` (no arrays)
-    /// we base64 a custom encoding for token sets
+impl ToSqlParam for Token {
+    #[inline]
     fn to_sql(&self) -> SqliteParam {
-        const MAX_TOKENS: usize = u8::MAX as usize >> 1;
-        let tokens = &self.0;
-        if tokens.is_empty() {
-            return SqliteParam::Null;
-        }
-
-        let mut blob = smallvec::SmallVec::<[u8; 512]>::new();
-
-        // We could varint encode this instead, but for now just fail
-        debug_assert!(
-            tokens.len() <= MAX_TOKENS,
-            "number of tokens ({}) is more than {MAX_TOKENS}",
-            tokens.len()
-        );
-
-        let len_prefix = if tokens.len() > 1 {
-            // If all the tokens have the same length, and that length is less than
-            // MAX_TOKENS, we can skip length prefixing each token
-            let len = tokens.first().unwrap().len();
-            let same_len = tokens.iter().all(|tok| tok.len() == len);
-
-            if same_len && len <= MAX_TOKENS {
-                blob.push(0x80 | len as u8);
-            } else {
-                blob.push(tokens.len() as u8);
-            }
-
-            !same_len
-        } else {
-            blob.push(1);
-            false
-        };
-
-        for tok in tokens {
-            #[allow(clippy::checked_conversions)]
-            if len_prefix {
-                debug_assert!(
-                    tok.len() <= u8::MAX as usize,
-                    "token length {} is more than {}",
-                    tok.len(),
-                    u8::MAX
-                );
-
-                blob.push(tok.len() as u8);
-            }
-
-            blob.extend_from_slice(tok);
-        }
-
-        SqliteParam::Text(data_encoding::BASE64_NOPAD.encode(&blob).into())
+        SqliteParam::Text(self.encode())
     }
 }
 
@@ -137,26 +85,27 @@ impl<'s, const N: usize> Server<'s, N> {
         &mut self,
         endpoint: &Endpoint,
         icao: impl Into<Option<IcaoCode>>,
-        tokens: &TokenSet,
+        token: &Token,
     ) {
         let icao = icao.into();
         let peer_ip = self.peer.ip().to_string();
+        let token_sql = token.to_sql();
 
         self.statements.push(Statement::WithParams(
-            "INSERT INTO servers (endpoint,icao,tokens,contributors,cont_update) VALUES (?,?,?,jsonb(json_object(?,json_object())),unixepoch('now'))
+            "INSERT INTO servers (endpoint,icao,token,contributors,cont_update) VALUES (?,?,?,jsonb(json_object(?,json_object())),unixepoch('now'))
             ON CONFLICT(endpoint) DO UPDATE SET
                 contributors = jsonb_patch(contributors,json_object(?,json_object())),
                 cont_update = unixepoch('now'),
                 icao = coalesce(?,icao),
-                tokens = ?".into(),
+                token = ?".into(),
             vec![
                 endpoint.to_sql(),
                 icao.unwrap_or_default().to_sql(),
-                tokens.to_sql(),
+                token_sql.clone(),
                 peer_ip.clone().into(),
                 peer_ip.into(),
                 icao.map_or(SqliteParam::Null, |icao| icao.to_sql()),
-                tokens.to_sql(),
+                token_sql,
             ],
         ));
     }
@@ -193,14 +142,9 @@ impl<'s, const N: usize> Server<'s, N> {
     }
 
     /// Create a statement to update one or more server columns
-    pub fn update(
-        &mut self,
-        endpoint: &Endpoint,
-        icao: Option<IcaoCode>,
-        tokens: Option<&TokenSet>,
-    ) {
-        if icao.is_none() && tokens.is_none() {
-            tracing::warn!("must update either icao or token set");
+    pub fn update(&mut self, endpoint: &Endpoint, icao: Option<IcaoCode>, token: Option<&Token>) {
+        if icao.is_none() && token.is_none() {
+            tracing::warn!("must update either icao or token");
             return;
         }
 
@@ -214,13 +158,13 @@ impl<'s, const N: usize> Server<'s, N> {
             params.push(SqliteParam::Text(icao.as_ref().into()));
         }
 
-        if let Some(ts) = tokens {
+        if let Some(tok) = token {
             if !params.is_empty() {
                 query.push_str(", ");
             }
 
-            query.push_str("tokens = ?");
-            params.push(ts.to_sql());
+            query.push_str("token = ?");
+            params.push(tok.to_sql());
         }
 
         // We know we are only updating one row, so ideally we would just stick

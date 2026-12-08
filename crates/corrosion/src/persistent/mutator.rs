@@ -326,7 +326,7 @@ impl super::server::DbMutator for BroadcastingTransactor {
                 p::ServerChange::Upsert(i) => {
                     let mut srv = db::write::Server::for_peer(peer, &mut v);
                     for i in i {
-                        srv.upsert(&i.endpoint, i.icao, &i.tokens);
+                        srv.upsert(&i.endpoint, i.icao, &i.token);
                     }
                 }
                 p::ServerChange::Remove(r) => {
@@ -338,7 +338,7 @@ impl super::server::DbMutator for BroadcastingTransactor {
                 p::ServerChange::Update(u) => {
                     let mut srv = db::write::Server::for_peer(peer, &mut v);
                     for u in u {
-                        srv.update(&u.endpoint, u.icao, u.tokens.as_ref());
+                        srv.update(&u.endpoint, u.icao, u.token.as_ref());
                     }
                 }
                 p::ServerChange::UpdateMutator(mu) => {

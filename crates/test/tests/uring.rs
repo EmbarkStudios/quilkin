@@ -4,58 +4,6 @@
 
 use qt::*;
 
-// Test that a client send that fans out to multiple servers works
-trace_test!(fan_out, {
-    let mut sc = qt::sandbox_config!();
-
-    sc.push("server1", ServerPailConfig::default(), &[]);
-    sc.push("server2", ServerPailConfig::default(), &[]);
-    sc.push("server3", ServerPailConfig::default(), &[]);
-    sc.push(
-        "proxy",
-        ProxyPailConfig::default(),
-        &["server1", "server2", "server3"],
-    );
-
-    let mut sb = sc.spinup().await;
-
-    let mut server1_rx = sb.packet_rx("server1");
-    let mut server2_rx = sb.packet_rx("server2");
-    let mut server3_rx = sb.packet_rx("server3");
-
-    let (addr, _) = sb.proxy("proxy");
-
-    tracing::trace!(%addr, "sending packet");
-
-    let client = sb.client();
-
-    for i in 0..100 {
-        let msg = format!("hello_{i}");
-        client.send_to(msg.as_bytes(), addr).await.unwrap();
-        assert_eq!(
-            msg,
-            sb.timeout(RECV_TIMEOUT, server1_rx.recv())
-                .await
-                .0
-                .expect("should get a packet")
-        );
-        assert_eq!(
-            msg,
-            sb.timeout(RECV_TIMEOUT, server2_rx.recv())
-                .await
-                .0
-                .expect("should get a packet")
-        );
-        assert_eq!(
-            msg,
-            sb.timeout(RECV_TIMEOUT, server3_rx.recv())
-                .await
-                .0
-                .expect("should get a packet")
-        );
-    }
-});
-
 // Test that we can go through the full ring buffer dedicated to receives
 trace_test!(refreshes_recv_ring, {
     let mut sc = qt::sandbox_config!();

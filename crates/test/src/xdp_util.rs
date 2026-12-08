@@ -29,7 +29,6 @@ pub fn default_xdp_state(
             external_port: 7777.into(),
             qcmp_port: 0.into(),
             qcmp_responder: quilkin::codec::qcmp::Responder::new(0),
-            destinations: Vec::with_capacity(1),
             addr_to_asn: Default::default(),
             sessions: std::sync::Arc::new(Default::default()),
             local_ipv4: std::net::Ipv4Addr::new(1, 1, 1, 1),
@@ -42,14 +41,14 @@ pub fn default_xdp_state(
 
 #[inline]
 pub fn endpoints(
-    eps: &[(std::net::SocketAddr, &[&[u8]])],
+    eps: &[(std::net::SocketAddr, &[u8])],
 ) -> std::collections::BTreeSet<quilkin::net::Endpoint> {
     eps.iter()
-        .map(|(addr, tokens)| {
+        .map(|(addr, token)| {
             quilkin::net::Endpoint::with_metadata(
                 (*addr).into(),
                 quilkin::net::endpoint::Metadata {
-                    tokens: tokens.iter().map(|tok| tok.to_vec()).collect(),
+                    token: (*token).into(),
                 },
             )
         })

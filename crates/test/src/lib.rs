@@ -239,7 +239,7 @@ pub struct ProxyPailConfig {
 pub struct ManagementPailConfig {}
 
 pub struct AgentPailConfig {
-    pub endpoints: Vec<(&'static str, &'static [&'static str])>,
+    pub endpoints: Vec<(&'static str, &'static str)>,
     pub icao_code: quilkin::config::IcaoCode,
     pub corrosion: bool,
 }
@@ -587,7 +587,7 @@ impl Pail {
             PailConfig::Agent(apc) => {
                 let mut endpoints = std::collections::BTreeSet::new();
 
-                for (dep_name, tokens) in apc.endpoints {
+                for (dep_name, token) in apc.endpoints {
                     let Pail::Server(server) = &pails[dep_name] else {
                         panic!("expected '{dep_name}' to be a server pail for endpoint");
                     };
@@ -595,7 +595,7 @@ impl Pail {
                     endpoints.insert(quilkin::net::Endpoint::with_metadata(
                         (std::net::Ipv4Addr::UNSPECIFIED, server.port).into(),
                         quilkin::net::endpoint::Metadata {
-                            tokens: tokens.iter().map(|t| Vec::from(*t)).collect(),
+                            token: token.as_bytes().into(),
                         },
                     ));
                 }

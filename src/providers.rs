@@ -407,15 +407,13 @@ pub struct Providers {
         value_delimiter = ','
     )]
     endpoints: Vec<EndpointAddress>,
-    /// Assigns dynamic tokens to each address in the `--to` argument
-    ///
-    /// Format is `<number of unique tokens>:<length of token suffix for each packet>`
+    /// Assigns a unique dynamic token of the specified length to each address in the `--to` argument
     #[clap(
         long = "provider.static.endpoint-tokens",
         env = "QUILKIN_PROVIDERS_STATIC_ENDPOINT_TOKENS",
         requires("endpoints")
     )]
-    endpoint_tokens: Option<String>,
+    endpoint_tokens: Option<usize>,
     /// One or more xDS service endpoints to listen for config changes.
     #[clap(
         long = "provider.xds.endpoints",
@@ -639,83 +637,45 @@ impl Providers {
         locality: Option<crate::net::endpoint::Locality>,
         mutator: Option<crate::providers::corrosion::ServerMutator>,
     ) -> crate::Result<impl Future<Output = crate::Result<()>> + 'static> {
-        let endpoint_tokens = self
-            .endpoint_tokens
-            .as_ref()
-            .map(|tt| {
-                let Some((count, length)) = tt.split_once(':') else {
-                    eyre::bail!("--to-tokens `{tt}` is invalid, it must have a `:` separator")
-                };
-
-                let count: usize = count.parse()?;
-                let length: usize = length.parse()?;
-
-                Ok((count, length))
-            })
-            .transpose()?;
-
-        let endpoints: std::collections::BTreeSet<crate::net::Endpoint> =
-            if let Some((count, length)) = endpoint_tokens {
-                let (unique, overflow) = 256u64.overflowing_pow(length as _);
-                if overflow {
-                    panic!(
-                        "can't generate {} tokens of length {length} maximum is {}",
-                        self.endpoints.len() * count,
-                        u64::MAX,
-                    );
-                }
-
-                if unique < (self.endpoints.len() * count) as u64 {
-                    panic!(
-                        "we require {} unique tokens but only {unique} can be generated",
-                        self.endpoints.len() * count,
-                    );
-                }
-
-                {
-                    use crate::filters::StaticFilter as _;
-                    let filter_chain = crate::filters::FilterChain::try_create([
-                        crate::filters::Capture::as_filter_config(
-                            crate::filters::capture::Config {
-                                metadata_key: crate::filters::capture::CAPTURED_BYTES.into(),
-                                strategy: crate::filters::capture::Strategy::Suffix(
-                                    crate::filters::capture::Suffix {
-                                        size: length as _,
-                                        remove: true,
-                                    },
-                                ),
+        let endpoints: std::collections::BTreeSet<crate::net::Endpoint> = if let Some(length) =
+            self.endpoint_tokens
+        {
+            {
+                use crate::filters::StaticFilter as _;
+                let filter_chain = crate::filters::FilterChain::try_create([
+                    crate::filters::Capture::as_filter_config(crate::filters::capture::Config {
+                        metadata_key: crate::filters::capture::CAPTURED_BYTES.into(),
+                        strategy: crate::filters::capture::Strategy::Suffix(
+                            crate::filters::capture::Suffix {
+                                size: length as _,
+                                remove: true,
                             },
-                        )?,
-                        crate::filters::TokenRouter::as_filter_config(None)?,
-                    ])?;
-                    config.filters.store(filter_chain);
-                }
+                        ),
+                    })?,
+                    crate::filters::TokenRouter::as_filter_config(None)?,
+                ])?;
+                config.filters.store(filter_chain);
+            }
 
-                let count = count as u64;
-
-                self.endpoints
-                    .iter()
-                    .enumerate()
-                    .map(|(ind, addr)| {
-                        let start = ind as u64 * count;
-
-                        crate::net::endpoint::Endpoint::with_metadata(
-                            addr.clone(),
-                            crate::net::endpoint::Metadata {
-                                tokens: (start..(start + count))
-                                    .map(|i| i.to_le_bytes()[..length].to_vec())
-                                    .collect(),
-                            },
-                        )
-                    })
-                    .collect()
-            } else {
-                self.endpoints
-                    .iter()
-                    .cloned()
-                    .map(crate::net::endpoint::Endpoint::from)
-                    .collect()
-            };
+            self.endpoints
+                .iter()
+                .enumerate()
+                .map(|(ind, addr)| {
+                    crate::net::endpoint::Endpoint::with_metadata(
+                        addr.clone(),
+                        crate::net::endpoint::Metadata {
+                            token: ind.to_le_bytes()[..length].into(),
+                        },
+                    )
+                })
+                .collect()
+        } else {
+            self.endpoints
+                .iter()
+                .cloned()
+                .map(crate::net::endpoint::Endpoint::from)
+                .collect()
+        };
 
         tracing::info!(
             provider = "static",
@@ -730,7 +690,7 @@ impl Providers {
                         endpoint.address.host.clone(),
                         endpoint.address.port,
                     ),
-                    endpoint.metadata.known.tokens.clone(),
+                    endpoint.metadata.known.token.clone(),
                 );
             }
         } else {

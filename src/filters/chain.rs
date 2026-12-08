@@ -316,11 +316,16 @@ impl Filter for FilterChain {
             }
         }
 
-        // Special case to handle to allow for pass-through, if no filter
-        // has rejected, and the destinations is empty, we passthrough to all.
-        // Which mimics the old behaviour while avoid clones in most cases.
-        if ctx.destinations.is_empty() {
-            ctx.endpoints.destinations(ctx.destinations);
+        // Previously, if a destination was not set, this would send to every available endpoint, we now just
+        // emit to whichever happens to be first, as
+        // 1. tests that aren't using token routing typically don't have multiple routes
+        // 2. if a user is proxying a single server, it functions identically to the old behavior
+        // 3. sending a single client packet to every server a proxy is aware of is kind of crazy behavior, but the user
+        // can just use an old version of quilkin that still supports multiple destinations
+        if ctx.destination.is_none()
+            && let Some(first) = ctx.endpoints.nth_destination(0)
+        {
+            ctx.destination = Some(first);
         }
 
         Ok(())
@@ -383,10 +388,12 @@ mod tests {
         assert!(result.is_err());
     }
 
+    const FIRST: &str = "127.0.0.1:80";
+
     fn endpoints() -> std::sync::Arc<crate::net::cluster::ClusterMap> {
         crate::net::cluster::ClusterMap::new_default(
             [
-                Endpoint::new("127.0.0.1:80".parse().unwrap()),
+                Endpoint::new(FIRST.parse().unwrap()),
                 Endpoint::new("127.0.0.1:90".parse().unwrap()),
             ]
             .into(),
@@ -399,29 +406,15 @@ mod tests {
         crate::test::load_test_filters();
         let config = TestConfig::new();
         let endpoints_fixture = endpoints();
-        let mut dest = Vec::new();
         let mut context = ReadContext::new(
             &endpoints_fixture,
             "127.0.0.1:70".parse().unwrap(),
             alloc_buffer(b"hello"),
-            &mut dest,
         );
 
         config.filters.read(&mut context).unwrap();
-        let expected = endpoints_fixture.clone();
 
-        assert_eq!(
-            expected
-                .endpoints()
-                .into_iter()
-                .map(|ep| ep.address)
-                .collect::<Vec<_>>(),
-            context
-                .destinations
-                .iter()
-                .map(|d| d.address.clone())
-                .collect::<Vec<_>>()
-        );
+        assert_eq!(context.destination.unwrap().address, FIRST.parse().unwrap());
         assert_eq!(
             "hello:odr:127.0.0.1:70",
             std::str::from_utf8(&context.contents).unwrap()
@@ -465,27 +458,18 @@ mod tests {
         .unwrap();
 
         let endpoints_fixture = endpoints();
-        let mut dest = Vec::new();
 
-        let (contents, metadata) = {
+        let (contents, metadata, dest) = {
             let mut context = ReadContext::new(
                 &endpoints_fixture,
                 "127.0.0.1:70".parse().unwrap(),
                 alloc_buffer(b"hello"),
-                &mut dest,
             );
             chain.read(&mut context).unwrap();
-            (context.contents, context.metadata)
+            (context.contents, context.metadata, context.destination)
         };
-        let expected = endpoints_fixture.clone();
-        assert_eq!(
-            expected
-                .endpoints()
-                .into_iter()
-                .map(|ep| ep.address)
-                .collect::<Vec<_>>(),
-            dest.iter().map(|d| d.address.clone()).collect::<Vec<_>>()
-        );
+
+        assert_eq!(dest.unwrap().address, FIRST.parse().unwrap());
         assert_eq!(b"hello:odr:127.0.0.1:70:odr:127.0.0.1:70", &*contents);
         assert_eq!(
             "receive:receive",
@@ -517,19 +501,17 @@ mod tests {
     #[test]
     fn a_pending_chain_drops_reads() {
         let endpoints_fixture = endpoints();
-        let mut dest = Vec::new();
         let mut context = ReadContext::new(
             &endpoints_fixture,
             "127.0.0.1:70".parse().unwrap(),
             alloc_buffer(b"hello"),
-            &mut dest,
         );
 
         assert_eq!(
             FilterChain::pending().read(&mut context),
             Err(FilterError::NoFilterChain)
         );
-        assert!(dest.is_empty());
+        assert!(context.destination.is_none());
     }
 
     #[test]
@@ -545,16 +527,14 @@ mod tests {
         assert!(changed.try_recv().is_ok());
 
         let endpoints_fixture = endpoints();
-        let mut dest = Vec::new();
         let mut context = ReadContext::new(
             &endpoints_fixture,
             "127.0.0.1:70".parse().unwrap(),
             alloc_buffer(b"hello"),
-            &mut dest,
         );
 
         config.load().read(&mut context).unwrap();
-        assert_eq!(dest.len(), endpoints_fixture.endpoints().len());
+        assert_eq!(context.destination.unwrap().address, FIRST.parse().unwrap());
     }
 
     #[test]

@@ -11,7 +11,7 @@ use corrosion::{
     pubsub::{PubsubContext, Trip},
     schema::SCHEMA,
 };
-use quilkin_types::{AddressKind, Endpoint, IcaoCode, TokenSet};
+use quilkin_types::{AddressKind, Endpoint, IcaoCode};
 use std::{
     net::{IpAddr, Ipv4Addr, SocketAddr},
     time::{Duration, Instant},
@@ -208,7 +208,7 @@ async fn run_writer(
     params: CorrosionParams,
 ) -> eyre::Result<WriterStats> {
     let client = Client::connect_insecure(addr, metrics).await?;
-    let icao: IcaoCode = "LOAD".parse().expect("valid ICAO");
+    let icao = IcaoCode::new_testing(*b"LOAD");
     let mc = MutationClient::connect(client, 0, icao, Default::default()).await?;
 
     let interval = (params.rate > 0).then(|| Duration::from_nanos(1_000_000_000 / params.rate));
@@ -238,7 +238,7 @@ async fn run_writer(
                 ServerUpsert {
                     endpoint,
                     icao,
-                    tokens: TokenSet::default(),
+                    token: Default::default(),
                 }
             })
             .collect();

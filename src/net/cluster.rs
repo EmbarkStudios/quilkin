@@ -29,6 +29,7 @@ use corrosion::pubsub::ChangeId;
 use dashmap::DashMap;
 use once_cell::sync::Lazy;
 use prost_types::Any;
+pub use quilkin_types::Token;
 use serde::{Deserialize, Serialize};
 
 use crate::net::endpoint::{Endpoint, EndpointAddress, EndpointMetadata, Locality, Metadata};
@@ -75,12 +76,12 @@ pub(crate) fn remove_active_endpoints(cluster: &str) {
     active_endpoints_vec().remove_label_values(&[cluster]).ok();
 }
 
-pub type TokenAddressMap = gxhash::HashMap<u64, gxhash::HashSet<EndpointAddress>>;
+pub type TokenAddressMap = gxhash::HashMap<u64, EndpointAddress>;
 
 #[derive(Copy, Clone)]
-pub struct Token(u64);
+pub struct TokenHash(u64);
 
-impl Token {
+impl TokenHash {
     #[inline]
     pub fn new(token: &[u8]) -> Self {
         Self(gxhash::gxhash64(token, HASH_SEED))
@@ -256,9 +257,7 @@ impl EndpointSet {
 
     /// For testing, converts to an endpoint -> tokenset map
     #[inline]
-    pub fn to_map(
-        &self,
-    ) -> std::collections::BTreeMap<quilkin_types::Endpoint, quilkin_types::TokenSet> {
+    pub fn to_map(&self) -> std::collections::BTreeMap<quilkin_types::Endpoint, Token> {
         self.endpoints
             .iter()
             .map(|(addr, md)| {
@@ -267,7 +266,7 @@ impl EndpointSet {
                         address: addr.host.clone(),
                         port: addr.port,
                     },
-                    md.known.tokens.clone(),
+                    md.known.token.clone(),
                 )
             })
             .collect()
@@ -375,29 +374,25 @@ impl EndpointSet {
 
         for (addr, md) in &self.endpoints {
             addr.hash(&mut hasher);
-            md.known.tokens.hash(&mut hasher);
+            md.known.token.hash(&mut hasher);
 
-            for tok in md.known.tokens.iter() {
-                let hash = gxhash::gxhash64(tok, HASH_SEED);
-                token_map.entry(hash).or_default().insert(addr.clone());
-            }
+            let hash = gxhash::gxhash64(&md.known.token, HASH_SEED);
+            token_map.insert(hash, addr.clone());
         }
 
         self.hash = hasher.finish();
         std::mem::replace(&mut self.token_map, token_map)
     }
 
-    /// Creates a map of tokens -> address for the current set
+    /// Creates a map of token -> address for the current set
     #[inline]
     fn build_token_map(&mut self) -> TokenAddressMap {
         let mut token_map = TokenAddressMap::default();
 
         // This is only called on proxies, so calculate a token map
         for (addr, md) in &self.endpoints {
-            for tok in md.known.tokens.iter() {
-                let hash = gxhash::gxhash64(tok, HASH_SEED);
-                token_map.entry(hash).or_default().insert(addr.clone());
-            }
+            let hash = gxhash::gxhash64(&md.known.token, HASH_SEED);
+            token_map.insert(hash, addr.clone());
         }
 
         std::mem::replace(&mut self.token_map, token_map)
@@ -408,22 +403,22 @@ impl EndpointSet {
         &mut self,
         replacement: Self,
         removed: &mut Vec<quilkin_types::Endpoint>,
-        upserted: &mut Vec<(quilkin_types::Endpoint, quilkin_types::TokenSet)>,
+        upserted: &mut Vec<(quilkin_types::Endpoint, Token)>,
     ) -> (
         usize,
-        std::collections::HashMap<u64, Option<BTreeSet<EndpointAddress>>>,
+        std::collections::HashMap<u64, Option<EndpointAddress>>,
     ) {
         let old = std::mem::replace(&mut self.endpoints, replacement.endpoints);
 
         for (addr, md) in &self.endpoints {
             if let Some(o) = old.get(addr) {
-                if md.known.tokens != o.known.tokens {
+                if md.known.token != o.known.token {
                     upserted.push((
                         quilkin_types::Endpoint {
                             address: addr.host.clone(),
                             port: addr.port,
                         },
-                        md.known.tokens.clone(),
+                        md.known.token.clone(),
                     ));
                 }
             } else {
@@ -432,7 +427,7 @@ impl EndpointSet {
                         address: addr.host.clone(),
                         port: addr.port,
                     },
-                    md.known.tokens.clone(),
+                    md.known.token.clone(),
                 ));
             }
         }
@@ -469,7 +464,7 @@ impl EndpointSet {
     ) -> (
         usize,
         usize,
-        std::collections::HashMap<u64, Option<BTreeSet<EndpointAddress>>>,
+        std::collections::HashMap<u64, Option<EndpointAddress>>,
     ) {
         let old_len = self.endpoints.len();
         // Drop all entries that match the predicate
@@ -499,25 +494,22 @@ impl EndpointSet {
     fn token_map_diff(
         old: &TokenAddressMap,
         new: &TokenAddressMap,
-    ) -> std::collections::HashMap<u64, Option<BTreeSet<EndpointAddress>>> {
+    ) -> std::collections::HashMap<u64, Option<EndpointAddress>> {
         let mut hm = std::collections::HashMap::new();
 
-        for (token, addrs) in old {
-            match new.get(token) {
-                Some(naddrs) => {
-                    if addrs.symmetric_difference(naddrs).count() > 0 {
-                        hm.insert(*token, Some(naddrs.iter().cloned().collect()));
-                    }
+        for (token, oaddr) in old {
+            if let Some(naddr) = new.get(token) {
+                if naddr != oaddr {
+                    hm.insert(*token, Some(naddr.clone()));
                 }
-                _ => {
-                    hm.insert(*token, None);
-                }
+            } else {
+                hm.insert(*token, None);
             }
         }
 
-        for (token, addrs) in new {
+        for (token, addr) in new {
             if !hm.contains_key(token) {
-                hm.insert(*token, Some(addrs.iter().cloned().collect()));
+                hm.insert(*token, Some(addr.clone()));
             }
         }
         hm
@@ -529,7 +521,7 @@ impl EndpointSet {
         &mut self,
         ss: corrosion::pubsub::SubscriptionStream,
         locality: &Option<Locality>,
-        token_map: &DashMap<u64, BTreeSet<Destination>>,
+        token_map: &DashMap<u64, Destination>,
         subm: &mut corrosion::persistent::SubMetrics,
     ) -> (ChangeId, isize) {
         use corrosion::{
@@ -579,36 +571,20 @@ impl EndpointSet {
             };
 
             let insert = |this: &mut TokenAddressMap, addr: &EndpointAddress, tok: &[u8]| {
-                let tok = Token::new(tok);
+                let tok = TokenHash::new(tok);
 
                 {
-                    let mut tm = token_map.entry(tok.0).or_default();
-                    tm.insert(Destination::new(addr.clone(), locality.clone()));
+                    token_map.insert(tok.0, Destination::new(addr.clone(), locality.clone()));
                 }
 
-                this.entry(tok.0).or_default().insert(addr.clone());
+                this.insert(tok.0, addr.clone());
             };
 
-            let remove = |this: &mut TokenAddressMap, addr: &EndpointAddress, tok: &[u8]| {
-                let tok = Token::new(tok);
+            let remove = |this: &mut TokenAddressMap, _addr: &EndpointAddress, tok: &[u8]| {
+                let tok = TokenHash::new(tok);
 
-                let remove = if let Some(mut tm) = token_map.get_mut(&tok.0) {
-                    tm.remove(&Destination::new(addr.clone(), locality.clone()));
-                    tm.is_empty()
-                } else {
-                    false
-                };
-
-                if remove {
-                    token_map.remove(&tok.0);
-                }
-
-                if let Some(old) = this.get_mut(&tok.0) {
-                    old.remove(addr);
-                    if old.is_empty() {
-                        this.remove(&tok.0);
-                    }
-                }
+                token_map.remove(&tok.0);
+                this.remove(&tok.0);
             };
 
             successful += 1;
@@ -620,14 +596,12 @@ impl EndpointSet {
                         port: row.endpoint.port,
                     };
 
-                    for tok in row.tokens.iter() {
-                        insert(&mut self.token_map, &address, tok);
-                    }
+                    insert(&mut self.token_map, &address, &row.token);
 
                     self.endpoints.insert(
                         address,
                         EndpointMetadata {
-                            known: Metadata { tokens: row.tokens },
+                            known: Metadata { token: row.token },
                             unknown: Default::default(),
                         },
                     );
@@ -638,36 +612,25 @@ impl EndpointSet {
                         port: row.endpoint.port,
                     };
 
-                    let Some(tokens) = self
+                    let Some(token) = self
                         .endpoints
                         .get_mut(&address)
-                        .map(|md| &mut md.known.tokens.0)
+                        .map(|md| &mut md.known.token)
                     else {
-                        for tok in row.tokens.iter() {
-                            insert(&mut self.token_map, &address, tok);
-                        }
+                        insert(&mut self.token_map, &address, &row.token);
 
                         self.endpoints.insert(
                             address,
                             EndpointMetadata {
-                                known: Metadata { tokens: row.tokens },
+                                known: Metadata { token: row.token },
                                 unknown: Default::default(),
                             },
                         );
                         continue;
                     };
 
-                    // Remove old tokens
-                    for old in tokens.difference(&row.tokens.0) {
-                        remove(&mut self.token_map, &address, old);
-                    }
-
-                    // Add new tokens
-                    for new in row.tokens.0.difference(tokens) {
-                        insert(&mut self.token_map, &address, new);
-                    }
-
-                    drop(std::mem::replace(tokens, row.tokens.0));
+                    insert(&mut self.token_map, &address, &row.token);
+                    *token = row.token;
                 }
                 ChangeType::Delete => {
                     let address = EndpointAddress {
@@ -682,10 +645,7 @@ impl EndpointSet {
 
                     // We could pedantically check if the local token set matches
                     // the one in the deletion
-
-                    for tok in md.known.tokens {
-                        remove(&mut self.token_map, &address, &tok);
-                    }
+                    remove(&mut self.token_map, &address, &md.known.token);
                 }
             }
         }
@@ -700,7 +660,7 @@ impl EndpointSet {
 pub struct ClusterMap<S = gxhash::GxBuildHasher> {
     map: DashMap<Option<Locality>, EndpointSet, S>,
     localities: DashMap<Option<Locality>, Option<std::net::IpAddr>>,
-    token_map: DashMap<u64, BTreeSet<Destination>>,
+    token_map: DashMap<u64, Destination>,
     num_endpoints: AtomicUsize,
     version: AtomicU64,
 }
@@ -801,7 +761,7 @@ where
                 endpoint_set
                     .token_map
                     .iter()
-                    .map(|(token, addrs)| (*token, Some(addrs.iter().cloned().collect()))),
+                    .map(|(token, addr)| (*token, Some(addr.clone()))),
             );
 
             let new_len = endpoint_set.len();
@@ -835,7 +795,7 @@ where
         locality: Option<Locality>,
         cluster: EndpointSet,
         removed: &mut Vec<quilkin_types::Endpoint>,
-        upserted: &mut Vec<(quilkin_types::Endpoint, quilkin_types::TokenSet)>,
+        upserted: &mut Vec<(quilkin_types::Endpoint, Token)>,
     ) -> crate::Result<()> {
         if let Some(raddr) = self.localities.get(&locality) {
             if *raddr != remote_addr {
@@ -874,7 +834,7 @@ where
                 cluster
                     .token_map
                     .iter()
-                    .map(|(token, addrs)| (*token, Some(addrs.iter().cloned().collect()))),
+                    .map(|(token, addr)| (*token, Some(addr.clone()))),
             );
 
             upserted.extend(cluster.to_map());
@@ -928,22 +888,14 @@ where
     fn apply_token_diff(
         &self,
         locality: &Option<Locality>,
-        diff: impl IntoIterator<Item = (u64, Option<BTreeSet<EndpointAddress>>)>,
+        diff: impl IntoIterator<Item = (u64, Option<EndpointAddress>)>,
     ) {
-        for (token_hash, addresses) in diff {
-            match addresses {
-                Some(addresses) => {
-                    self.token_map.insert(
-                        token_hash,
-                        addresses
-                            .into_iter()
-                            .map(|address| Destination::new(address, locality.clone()))
-                            .collect(),
-                    );
-                }
-                None => {
-                    self.token_map.remove(&token_hash);
-                }
+        for (token_hash, addr) in diff {
+            if let Some(addr) = addr {
+                self.token_map
+                    .insert(token_hash, Destination::new(addr, locality.clone()));
+            } else {
+                self.token_map.remove(&token_hash);
             }
         }
     }
@@ -1025,7 +977,7 @@ where
 
     #[inline]
     pub fn endpoints(&self) -> Vec<Endpoint> {
-        let mut endpoints = Vec::with_capacity(self.num_of_endpoints());
+        let mut endpoints = Vec::with_capacity(self.num_endpoints());
 
         for set in self.map.iter() {
             endpoints.extend(
@@ -1042,30 +994,15 @@ where
         endpoints
     }
 
-    pub fn nth_endpoint(&self, mut index: usize) -> Option<Endpoint> {
-        for set in self.iter() {
-            let set = &set.value().endpoints;
-            if index < set.len() {
-                return set.iter().nth(index).map(|(address, metadata)| Endpoint {
-                    address: address.clone(),
-                    metadata: metadata.clone(),
-                });
-            } else {
-                index -= set.len();
-            }
-        }
-
-        None
-    }
-
+    /// Current number of endpoints that can be routed to
     #[inline]
-    pub fn num_of_endpoints(&self) -> usize {
+    pub fn num_endpoints(&self) -> usize {
         self.num_endpoints.load(Relaxed)
     }
 
     #[inline]
     pub fn has_endpoints(&self) -> bool {
-        self.num_of_endpoints() != 0
+        self.num_endpoints() != 0
     }
 
     #[inline]
@@ -1133,23 +1070,9 @@ where
         self.do_remove_locality(locality)
     }
 
-    pub fn destinations_for_token(&self, token: Token, destinations: &mut Vec<Destination>) {
-        if let Some(ma) = self.token_map.get(&token.0) {
-            destinations.extend(ma.value().iter().cloned());
-        }
-    }
-
-    /// Every endpoint, paired with the cluster it belongs to.
     #[inline]
-    pub fn destinations(&self, destinations: &mut Vec<Destination>) {
-        for entry in self.map.iter() {
-            destinations.extend(
-                entry
-                    .value()
-                    .addresses()
-                    .map(|address| Destination::new(address.clone(), entry.key().clone())),
-            );
-        }
+    pub fn destination_for_token(&self, token: TokenHash, destination: &mut Option<Destination>) {
+        *destination = self.token_map.get(&token.0).map(|ent| ent.value().clone());
     }
 
     /// The `index`th endpoint, paired with the cluster it belongs to.
@@ -1377,16 +1300,13 @@ where
     fn from(map: DashMap<Option<Locality>, EndpointSet, S>) -> Self {
         let num_endpoints = AtomicUsize::new(map.iter().map(|kv| kv.value().len()).sum());
 
-        let token_map = DashMap::<u64, BTreeSet<Destination>>::default();
+        let token_map = DashMap::<u64, Destination>::default();
         let localities = DashMap::default();
         for es in &map {
-            for (token_hash, addrs) in &es.value().token_map {
+            for (token_hash, addr) in &es.value().token_map {
                 token_map.insert(
                     *token_hash,
-                    addrs
-                        .iter()
-                        .map(|address| Destination::new(address.clone(), es.key().clone()))
-                        .collect(),
+                    Destination::new(addr.clone(), es.key().clone()),
                 );
             }
 
@@ -1645,7 +1565,7 @@ mod tests {
             Endpoint::with_metadata(
                 (Ipv4Addr::LOCALHOST, port).into(),
                 crate::net::endpoint::Metadata {
-                    tokens: [token.to_vec()].into(),
+                    token: token.to_vec().into(),
                 },
             )
         };
@@ -1655,26 +1575,20 @@ mod tests {
         cluster.insert(None, Some(de1.clone()), [endpoint(7778, b"def")].into());
 
         let resolve = |token: &[u8]| {
-            let mut destinations = Vec::new();
-            cluster.destinations_for_token(Token::new(token), &mut destinations);
-            destinations
+            let mut dest = None;
+            cluster.destination_for_token(TokenHash::new(token), &mut dest);
+            dest.unwrap()
         };
 
         // Tokens are globally unique, so each resolves within exactly one cluster,
         // and the cluster travels with the address the router picked
         assert_eq!(
             resolve(b"abc"),
-            [Destination::new(
-                (Ipv4Addr::LOCALHOST, 7777).into(),
-                Some(se1)
-            )]
+            Destination::new((Ipv4Addr::LOCALHOST, 7777).into(), Some(se1))
         );
         assert_eq!(
             resolve(b"def"),
-            [Destination::new(
-                (Ipv4Addr::LOCALHOST, 7778).into(),
-                Some(de1)
-            )]
+            Destination::new((Ipv4Addr::LOCALHOST, 7778).into(), Some(de1))
         );
     }
 

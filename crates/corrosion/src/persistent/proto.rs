@@ -1,6 +1,6 @@
 use crate::codec;
 pub use corro_api_types::{ExecResponse, ExecResult};
-use quilkin_types::{Capabilities, Endpoint, IcaoCode, TokenSet};
+use quilkin_types::{Capabilities, Endpoint, IcaoCode, Token};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -227,9 +227,9 @@ pub mod v1 {
         /// The ICAO of the server
         #[serde(rename = "i")]
         pub icao: IcaoCode,
-        /// The server's token set
+        /// The server's token
         #[serde(rename = "t")]
-        pub tokens: TokenSet,
+        pub token: Token,
     }
 
     /// A DB mutation request to update a server
@@ -241,9 +241,9 @@ pub mod v1 {
         /// If present, updates the ICAO of the server
         #[serde(rename = "i", default, skip_serializing_if = "Option::is_none")]
         pub icao: Option<IcaoCode>,
-        /// If present, updates the server's token set
+        /// If present, updates the server's token
         #[serde(rename = "t", default, skip_serializing_if = "Option::is_none")]
-        pub tokens: Option<TokenSet>,
+        pub token: Option<Token>,
     }
 
     /// Updates the details for the mutator connected to the server

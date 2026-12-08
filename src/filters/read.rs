@@ -27,7 +27,7 @@ pub struct ReadContext<'ctx, P> {
     pub endpoints: &'ctx ClusterMap,
     /// The endpoints the packet will be forwarded to, each paired with the
     /// cluster it was routed from.
-    pub destinations: &'ctx mut Vec<Destination>,
+    pub destination: Option<Destination>,
     /// The source of the received packet.
     pub source: EndpointAddress,
     /// Contents of the received packet.
@@ -39,15 +39,10 @@ pub struct ReadContext<'ctx, P> {
 impl<'ctx, P: super::PacketMut> ReadContext<'ctx, P> {
     /// Creates a new [`ReadContext`].
     #[inline]
-    pub fn new(
-        endpoints: &'ctx ClusterMap,
-        source: EndpointAddress,
-        contents: P,
-        destinations: &'ctx mut Vec<Destination>,
-    ) -> Self {
+    pub fn new(endpoints: &'ctx ClusterMap, source: EndpointAddress, contents: P) -> Self {
         Self {
             endpoints,
-            destinations,
+            destination: None,
             source,
             contents,
             metadata: <_>::default(),

@@ -298,11 +298,7 @@ pub fn query_to_string(
 ) -> String {
     let mut tab = pt::Table::new();
     tab.set_titles(pt::Row::new(
-        statement
-            .column_names()
-            .into_iter()
-            .map(pt::Cell::new)
-            .collect(),
+        statement.column_names().map(pt::Cell::new).collect(),
     ));
 
     let mut rows = statement.query([]).unwrap();

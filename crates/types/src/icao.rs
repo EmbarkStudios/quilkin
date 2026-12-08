@@ -9,9 +9,14 @@ impl IcaoCode {
     /// Creates a new Icao from raw bytes
     ///
     /// This is meant for testing, and asserts if any of the characters are not valid
-    pub fn new_testing(code: [u8; 4]) -> Self {
-        for c in code {
-            assert!(VALID_RANGE.contains(&c));
+    pub const fn new_testing(code: [u8; 4]) -> Self {
+        let mut i = 0;
+        while i < 4 {
+            let c = code[i];
+            if c < b'A' || c > b'Z' {
+                panic!("character is invalid");
+            }
+            i += 1;
         }
 
         Self(code)

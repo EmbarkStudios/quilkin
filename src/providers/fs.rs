@@ -126,7 +126,7 @@ mod tests {
                 [crate::net::endpoint::Endpoint::with_metadata(
                     (std::net::Ipv4Addr::LOCALHOST, 4321).into(),
                     crate::net::endpoint::Metadata {
-                        tokens: <_>::from([Vec::from(*b"1x7ijy6")]),
+                        token: b"1x7ijy6".into(),
                     },
                 )]
                 .into(),

@@ -23,7 +23,7 @@ trace_test!(tls_relay_carries_configuration, {
     sc.push(
         "agent",
         AgentPailConfig {
-            endpoints: vec![("server", &[])],
+            endpoints: vec![("server", "")],
             ..Default::default()
         },
         &["server", "relay"],
@@ -106,7 +106,7 @@ trace_test!(mtls_relay_carries_configuration, {
     sc.push(
         "agent",
         AgentPailConfig {
-            endpoints: vec![("server", &[])],
+            endpoints: vec![("server", "")],
             ..Default::default()
         },
         &["server", "relay"],

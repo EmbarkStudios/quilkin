@@ -733,7 +733,6 @@ fn io_loop(
         external_port,
         qcmp_port,
         qcmp_responder: crate::codec::qcmp::Responder::new(qcmp_rate_limit),
-        destinations: Vec::with_capacity(1),
         addr_to_asn: Default::default(),
         sessions,
         local_ipv4,

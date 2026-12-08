@@ -71,13 +71,6 @@ impl Harness {
                     remove: true,
                 }),
             )),
-            filters::FilterInstance::testing(filters::Concatenate::testing(
-                filters::concatenate::Config {
-                    on_read: filters::concatenate::Strategy::Append,
-                    on_write: filters::concatenate::Strategy::Prepend,
-                    bytes: vec![0xf0; 4],
-                },
-            )),
         ]);
 
         Self {
@@ -97,7 +90,6 @@ impl Harness {
                 external_port: EXTERNAL_PORT.into(),
                 qcmp_port: QCMP_PORT.into(),
                 qcmp_responder: quilkin::codec::qcmp::Responder::new(0),
-                destinations: Vec::with_capacity(1),
                 addr_to_asn: Default::default(),
                 sessions: Default::default(),
                 local_ipv4: Ipv4Addr::new(2, 2, 2, 2),

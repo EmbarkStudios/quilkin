@@ -1196,10 +1196,7 @@ mod tests {
                 .is_none()
         );
         // Routable until the reaper takes them
-        assert_eq!(
-            relay.dyn_cfg.clusters().unwrap().read().num_of_endpoints(),
-            1
-        );
+        assert_eq!(relay.dyn_cfg.clusters().unwrap().read().num_endpoints(), 1);
     }
 
     /// Counter series outlive the peers they describe, so a peer's identity has
@@ -1285,10 +1282,7 @@ mod tests {
                 .apply_delta(xds::CLUSTER_TYPE, resources(), &[], Some(owner))
                 .unwrap()
         );
-        assert_eq!(
-            1,
-            relay.dyn_cfg.clusters().unwrap().read().num_of_endpoints()
-        );
+        assert_eq!(1, relay.dyn_cfg.clusters().unwrap().read().num_endpoints());
 
         // A second address offering the same locality is held until the owner's
         // stream closes, and saying so is what gets it offered again

@@ -80,7 +80,6 @@ pub fn spawn_listener(
                 config,
                 sessions,
                 worker_id,
-                destinations: Vec::with_capacity(1),
                 allow_empty_packets,
             },
             (pqs, event_fd),
@@ -229,7 +228,6 @@ pub enum PacketProcessorCtx {
         config: Arc<crate::config::Config>,
         sessions: Arc<SessionPool>,
         worker_id: usize,
-        destinations: Vec<crate::net::Destination>,
         allow_empty_packets: bool,
     },
     SessionPool {
@@ -249,7 +247,6 @@ fn process_packet(
             config,
             sessions,
             worker_id,
-            destinations,
             allow_empty_packets,
         } => {
             let received_at = UtcTimestamp::now();
@@ -269,7 +266,7 @@ fn process_packet(
                 allow_empty: *allow_empty_packets,
             };
 
-            ds_packet.process(*worker_id, config, sessions, destinations);
+            ds_packet.process(*worker_id, config, sessions);
         }
         PacketProcessorCtx::SessionPool { pool, port, .. } => {
             let mut last_received_at = None;

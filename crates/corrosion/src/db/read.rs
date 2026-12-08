@@ -2,13 +2,12 @@
 
 pub use corro_api_types::{QueryEvent, SqliteValue};
 use eyre::{ContextCompat as _, WrapErr as _};
-use quilkin_types::{AddressKind, Endpoint, IcaoCode, TokenSet};
+use quilkin_types::{AddressKind, Endpoint, IcaoCode, Token};
 use serde::{
     Deserialize,
     de::{self, SeqAccess},
 };
 use std::{
-    collections::BTreeSet,
     fmt,
     net::{IpAddr, Ipv6Addr},
     str::FromStr,
@@ -22,42 +21,15 @@ pub trait FromSqlValue: Sized {
 pub struct ServerRow {
     pub endpoint: Endpoint,
     pub icao: IcaoCode,
-    pub tokens: TokenSet,
+    pub token: Token,
 }
 
-pub fn deserialize_token_set(s: Option<&str>) -> eyre::Result<TokenSet> {
-    let mut ts = BTreeSet::default();
-
-    let Some(mut tokens) = s.and_then(|s| {
-        let dec = data_encoding::BASE64_NOPAD.decode(s.as_bytes()).ok()?;
-        (!dec.is_empty()).then_some(dec)
-    }) else {
-        return Ok(TokenSet(ts));
+#[inline]
+pub fn deserialize_token(s: Option<&str>) -> eyre::Result<Token> {
+    let Some(s) = s else {
+        return Ok(Token::default());
     };
-
-    if tokens[0] & 0x80u8 != 0 {
-        let len = (tokens[0] & !0x80) as usize;
-        for tok in tokens[1..].chunks_exact(len) {
-            ts.insert(tok.to_vec());
-        }
-    } else if tokens[0] > 1 {
-        let mut toks = &tokens[1..];
-        for _ in 0..tokens[0] as usize {
-            let len = toks[0] as usize;
-            eyre::ensure!(
-                len < toks.len(),
-                "token length {len} is longer than remaining binary slice"
-            );
-
-            ts.insert(toks[1..1 + len].to_vec());
-            toks = &toks[1 + len..];
-        }
-    } else {
-        tokens.remove(0);
-        ts.insert(tokens);
-    }
-
-    Ok(TokenSet(ts))
+    Ok(Token::decode(s).unwrap_or_default())
 }
 
 #[inline]
@@ -103,12 +75,12 @@ impl FromSqlValue for ServerRow {
         let endpoint = parse_endpoint(get_column!(req 0, "endpoint", values))?;
         let icao =
             get_column!(1, "icao", values).map_or(Ok(IcaoCode::default()), IcaoCode::from_str)?;
-        let tokens = deserialize_token_set(get_column!(2, "tokens", values))?;
+        let token = deserialize_token(get_column!(2, "token", values))?;
 
         Ok(Self {
             endpoint,
             icao,
-            tokens,
+            token,
         })
     }
 }
@@ -133,7 +105,7 @@ impl<'de> Deserialize<'de> for ServerRow {
             {
                 let endpoint = get_json!("endpoint", parse_endpoint, seq);
                 let icao = get_json!("icao", IcaoCode::from_str, seq);
-                let tokens = get_json!("tokens", deserialize_token_set, seq);
+                let token = get_json!("token", deserialize_token, seq);
 
                 // Ignore the rest of the elements, if we don't we'll leave
                 // the deserializer with tokens that will cause an error
@@ -142,7 +114,7 @@ impl<'de> Deserialize<'de> for ServerRow {
                 Ok(ServerRow {
                     endpoint,
                     icao,
-                    tokens,
+                    token,
                 })
             }
         }

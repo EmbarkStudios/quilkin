@@ -63,7 +63,7 @@ trace_test!(relay_routing, {
     sc.push(
         "agent",
         AgentPailConfig {
-            endpoints: vec![("server", &[])],
+            endpoints: vec![("server", "")],
             ..Default::default()
         },
         &["server", "relay"],
@@ -83,24 +83,15 @@ trace_test!(relay_routing, {
     for _ in 0..5 {
         sandbox.sleep(50).await;
 
-        let mut token = Token { inner: [0; 3] };
-
-        let tokens = (0..20)
-            .map(|i| {
-                let tok = Token::new(&mut rng);
-                if i == 13 {
-                    token.inner = tok.inner;
-                }
-
-                tok.inner.to_vec()
-            })
-            .collect();
+        let token = Token::new(&mut rng);
 
         agent_config.update(|config| {
             config.clusters.insert_default(
                 [Endpoint::with_metadata(
                     server_addr.into(),
-                    quilkin::net::endpoint::Metadata { tokens },
+                    quilkin::net::endpoint::Metadata {
+                        token: token.inner.into(),
+                    },
                 )]
                 .into(),
             );
@@ -276,7 +267,7 @@ trace_test!(filter_update, {
     sc.push(
         "agent",
         AgentPailConfig {
-            endpoints: vec![("server", &[])],
+            endpoints: vec![("server", "")],
             ..Default::default()
         },
         &["server", "relay"],
@@ -328,7 +319,7 @@ trace_test!(filter_update, {
                 [Endpoint::with_metadata(
                     server_addr.into(),
                     quilkin::net::endpoint::Metadata {
-                        tokens: Some(token.clone()).into_iter().collect(),
+                        token: token.clone().into(),
                     },
                 )]
                 .into(),

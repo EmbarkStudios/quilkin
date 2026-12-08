@@ -16,7 +16,7 @@ use corrosion::{
     pubsub,
 };
 use corrosion_tests::{self as ct, Cell};
-use quilkin_types::{Endpoint, IcaoCode, TokenSet};
+use quilkin_types::{Endpoint, IcaoCode, Token};
 
 #[derive(Clone)]
 struct InstaPrinter {
@@ -116,7 +116,7 @@ impl server::DbMutator for InstaPrinter {
                     p::ServerChange::Upsert(i) => {
                         let mut srv = db::write::Server::for_peer(peer, &mut v);
                         for i in i {
-                            srv.upsert(&i.endpoint, i.icao, &i.tokens);
+                            srv.upsert(&i.endpoint, i.icao, &i.token);
                         }
                     }
                     p::ServerChange::Remove(r) => {
@@ -128,7 +128,7 @@ impl server::DbMutator for InstaPrinter {
                     p::ServerChange::Update(u) => {
                         let mut srv = db::write::Server::for_peer(peer, &mut v);
                         for u in u {
-                            srv.update(&u.endpoint, u.icao, u.tokens.as_ref());
+                            srv.update(&u.endpoint, u.icao, u.token.as_ref());
                         }
                     }
                     p::ServerChange::UpdateMutator(mu) => {
@@ -226,8 +226,8 @@ async fn test_quic_stream() {
     }
 
     // TODO: Pull this out into an actual type used in quilkin when we integrate the corrosion stuff in
-    let mut actual = std::collections::BTreeMap::<Endpoint, (IcaoCode, TokenSet)>::new();
-    let mut expected = std::collections::BTreeMap::<Endpoint, (IcaoCode, TokenSet)>::new();
+    let mut actual = std::collections::BTreeMap::<Endpoint, (IcaoCode, Token)>::new();
+    let mut expected = std::collections::BTreeMap::<Endpoint, (IcaoCode, Token)>::new();
 
     let (subscriber, sub) = client::SubscriptionClient::connect(
         client,
@@ -277,7 +277,7 @@ async fn test_quic_stream() {
             match sc {
                 p::ServerChange::Upsert(up) => {
                     for u in up {
-                        expected.insert(u.endpoint.clone(), (u.icao, u.tokens.clone()));
+                        expected.insert(u.endpoint.clone(), (u.icao, u.token.clone()));
                     }
                 }
                 p::ServerChange::Update(up) => {
@@ -288,7 +288,7 @@ async fn test_quic_stream() {
                         if let Some(ic) = u.icao {
                             s.0 = ic;
                         }
-                        if let Some(ts) = u.tokens.clone() {
+                        if let Some(ts) = u.token.clone() {
                             s.1 = ts;
                         }
                     }
@@ -331,14 +331,14 @@ async fn test_quic_stream() {
 
             match cty {
                 ChangeType::Insert => {
-                    actual.insert(row.endpoint, (row.icao, row.tokens));
+                    actual.insert(row.endpoint, (row.icao, row.token));
                 }
                 ChangeType::Update => {
                     let r = actual
                         .get_mut(&row.endpoint)
                         .expect("expected endpoint not found");
                     r.0 = row.icao;
-                    r.1 = row.tokens;
+                    r.1 = row.token;
                 }
                 ChangeType::Delete => {
                     actual.remove(&row.endpoint);
@@ -356,7 +356,7 @@ async fn test_quic_stream() {
                 port: 2002,
             },
             icao,
-            tokens: [[20; 2]].into(),
+            token: [20; 2].into(),
         },
         p::ServerUpsert {
             endpoint: Endpoint {
@@ -364,7 +364,7 @@ async fn test_quic_stream() {
                 port: 2003,
             },
             icao,
-            tokens: [[30; 3]].into(),
+            token: [30; 3].into(),
         },
         p::ServerUpsert {
             endpoint: Endpoint {
@@ -372,7 +372,7 @@ async fn test_quic_stream() {
                 port: 2004,
             },
             icao,
-            tokens: [[40; 4]].into(),
+            token: [40; 4].into(),
         },
         p::ServerUpsert {
             endpoint: Endpoint {
@@ -380,7 +380,7 @@ async fn test_quic_stream() {
                 port: 2005,
             },
             icao,
-            tokens: [[50; 5]].into(),
+            token: [50; 5].into(),
         },
     ])])
     .await;
@@ -402,7 +402,7 @@ async fn test_quic_stream() {
                 port: 2004,
             },
             icao: Some(IcaoCode::new_testing([b'X'; 4])),
-            tokens: None,
+            token: None,
         }]),
     ])
     .await;
