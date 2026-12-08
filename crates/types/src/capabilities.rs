@@ -29,6 +29,8 @@ impl Capabilities {
         (Self::PHOENIX, "phoenix"),
     ];
 
+    pub const MAX_STRING_LEN: usize = cap_string_len();
+
     pub const fn empty() -> Self {
         Self(0)
     }
@@ -50,6 +52,19 @@ impl Capabilities {
     pub const fn is_empty(self) -> bool {
         self.0 == 0
     }
+}
+
+const fn cap_string_len() -> usize {
+    let mut i = 0;
+    let mut total = 0;
+
+    while i < Capabilities::NAMED.len() {
+        total += Capabilities::NAMED[i].1.len();
+        i += 1;
+    }
+
+    total += i - 1;
+    total
 }
 
 impl fmt::Display for Capabilities {

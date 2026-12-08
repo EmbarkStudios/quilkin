@@ -3,7 +3,7 @@ use std::net::IpAddr;
 
 pub struct BridgeInner {
     tx: super::DbTx,
-    statements: Vec<corrosion::api::Statement>,
+    statements: Vec<corrosion::sql::Statement>,
 }
 
 impl BridgeInner {

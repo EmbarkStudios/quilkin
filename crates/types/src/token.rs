@@ -29,6 +29,13 @@ impl Token {
         out
     }
 
+    #[inline]
+    pub fn encode_into<A: std::alloc::Allocator>(&self, v: &mut Vec<u8, A>) {
+        let len = data_encoding::BASE64.encode_len(self.inner.len());
+        v.resize(len, 0);
+        data_encoding::BASE64.encode_mut(&self.inner, v);
+    }
+
     /// Deserializes a token from a base64 string
     #[inline]
     pub fn decode(s: &str) -> Option<Self> {

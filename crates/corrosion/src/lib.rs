@@ -1,4 +1,5 @@
-pub use corro_api_types as api;
+pub use corro_api_types as sql;
+pub mod api;
 pub use corro_types as types;
 pub use tripwire::Tripwire;
 

@@ -2,40 +2,52 @@
 
 use crate::{
     Peer,
-    api::{SqliteParam, Statement},
+    api::{SqliteParam, Statement, to_vec},
 };
+use bumpalo::Bump;
 use quilkin_types::{AddressKind, Endpoint, IcaoCode, Token};
 use rusqlite::Transaction;
 use sqlite_pool::InterruptibleTransaction;
 
-pub trait ToSqlParam {
-    fn to_sql(&self) -> SqliteParam;
+pub trait ToSqlParam<'bump> {
+    fn to_sql(&self, alloc: &'bump Bump) -> SqliteParam<'bump>;
 }
 
-pub type Statements<const N: usize> = smallvec::SmallVec<[Statement; N]>;
-
-impl ToSqlParam for Token {
+impl<'bump> ToSqlParam<'bump> for Token {
     #[inline]
-    fn to_sql(&self) -> SqliteParam {
-        SqliteParam::Text(self.encode())
+    fn to_sql(&self, alloc: &'bump Bump) -> SqliteParam<'bump> {
+        let mut v = Vec::new_in(alloc);
+        self.encode_into(&mut v);
+        SqliteParam::Text(v)
     }
 }
 
-impl ToSqlParam for IcaoCode {
-    fn to_sql(&self) -> SqliteParam {
-        SqliteParam::Text(self.as_ref().into())
+impl<'bump> ToSqlParam<'bump> for IcaoCode {
+    fn to_sql(&self, alloc: &'bump Bump) -> SqliteParam<'bump> {
+        let mut v = Vec::with_capacity_in(4, alloc);
+        v.extend_from_slice(self.as_bytes());
+        SqliteParam::Text(v)
     }
 }
 
-impl ToSqlParam for Endpoint {
-    fn to_sql(&self) -> SqliteParam {
-        SqliteParam::Text(to_compact_str(self))
+impl<'bump> ToSqlParam<'bump> for Endpoint {
+    fn to_sql(&self, alloc: &'bump Bump) -> SqliteParam<'bump> {
+        SqliteParam::Text(to_bump_vec(self, alloc))
     }
 }
 
-impl ToSqlParam for std::net::Ipv6Addr {
-    fn to_sql(&self) -> SqliteParam {
-        SqliteParam::Text(compact_str::format_compact!("{self}"))
+impl<'bump> ToSqlParam<'bump> for std::net::Ipv6Addr {
+    fn to_sql(&self, alloc: &'bump Bump) -> SqliteParam<'bump> {
+        use std::io::Write as _;
+        let mut v = Vec::with_capacity_in(45, alloc);
+        write!(&mut v, "{self}").unwrap();
+        SqliteParam::Text(v)
+    }
+}
+
+impl<'bump> ToSqlParam<'bump> for Peer {
+    fn to_sql(&self, alloc: &'bump Bump) -> SqliteParam<'bump> {
+        self.ip().to_sql(alloc)
     }
 }
 
@@ -45,14 +57,14 @@ impl ToSqlParam for std::net::Ipv6Addr {
 /// '|' which allows us to easily disambiguate name from IP when parsing back to
 /// an endpoint
 #[inline]
-fn to_compact_str(ep: &Endpoint) -> compact_str::CompactString {
-    use std::fmt::Write as _;
+fn to_bump_vec<'bump>(ep: &Endpoint, alloc: &'bump Bump) -> Vec<u8, &'bump Bump> {
+    use std::io::Write as _;
 
-    let mut cs = compact_str::CompactString::default();
+    let mut cs = Vec::new_in(alloc);
 
     match &ep.address {
         AddressKind::Name(hn) => {
-            cs.push_str(hn);
+            cs.extend_from_slice(hn.as_bytes());
         }
         AddressKind::Ip(ip) => {
             // Put a | which is invalid in both hostnames and IPs so that
@@ -65,17 +77,61 @@ fn to_compact_str(ep: &Endpoint) -> compact_str::CompactString {
     cs
 }
 
-pub struct Server<'s, const N: usize> {
-    pub peer: Peer,
-    pub statements: &'s mut smallvec::SmallVec<[Statement; N]>,
+macro_rules! bvec {
+    ($bump:expr, $elements:expr) => {{
+        let count = $elements.len();
+
+        let mut v = Vec::with_capacity_in(count, $bump);
+
+        for item in $elements {
+            v.push(item);
+        }
+
+        v
+    }};
 }
 
-impl<'s, const N: usize> Server<'s, N> {
+pub struct BulkMutation<'bump> {
+    alloc: &'bump Bump,
+    statements: Vec<Statement<'bump>, &'bump Bump>,
+}
+
+impl<'bump> BulkMutation<'bump> {
     #[inline]
-    pub fn for_peer(peer: Peer, statements: &'s mut smallvec::SmallVec<[Statement; N]>) -> Self {
-        Self { peer, statements }
+    pub fn server_for_peer(&mut self, peer: Peer) -> Server<'_, 'bump> {
+        Server {
+            alloc: self.alloc,
+            statements: &mut self.statements,
+            peer,
+        }
     }
 
+    #[inline]
+    pub fn node(&mut self) -> Node<'_, 'bump> {
+        Node {
+            alloc: self.alloc,
+            statements: &mut self.statements,
+        }
+    }
+
+    #[inline]
+    pub fn upsert_filter(&mut self, filter_config: &str) {
+        self.statements.push(
+            Statement::Parameterized(
+                "INSERT INTO filter (id,filter) VALUES (9999,?) ON CONFLICT(id) DO UPDATE SET filter = excluded.filter",
+                bvec!(self.alloc, [SqliteParam::Text(to_vec(self.alloc, filter_config.as_bytes()))]),
+            )
+        );
+    }
+}
+
+pub struct Server<'tx, 'bump> {
+    alloc: &'bump Bump,
+    statements: &'tx mut Vec<Statement<'bump>, &'bump Bump>,
+    peer: Peer,
+}
+
+impl<'tx, 'bump> Server<'tx, 'bump> {
     /// Create a statement to insert a new server
     ///
     /// `None` for `icao` keeps the stored code, taking the column default only
@@ -88,25 +144,24 @@ impl<'s, const N: usize> Server<'s, N> {
         token: &Token,
     ) {
         let icao = icao.into();
-        let peer_ip = self.peer.ip().to_string();
-        let token_sql = token.to_sql();
+        let peer_ip = self.peer.ip();
 
-        self.statements.push(Statement::WithParams(
+        self.statements.push(Statement::Parameterized(
             "INSERT INTO servers (endpoint,icao,token,contributors,cont_update) VALUES (?,?,?,jsonb(json_object(?,json_object())),unixepoch('now'))
             ON CONFLICT(endpoint) DO UPDATE SET
                 contributors = jsonb_patch(contributors,json_object(?,json_object())),
                 cont_update = unixepoch('now'),
                 icao = coalesce(?,icao),
-                token = ?".into(),
-            vec![
-                endpoint.to_sql(),
-                icao.unwrap_or_default().to_sql(),
-                token_sql.clone(),
-                peer_ip.clone().into(),
-                peer_ip.into(),
-                icao.map_or(SqliteParam::Null, |icao| icao.to_sql()),
-                token_sql,
-            ],
+                token = ?",
+            bvec!(self.alloc, [
+                endpoint.to_sql(self.alloc),
+                icao.unwrap_or_default().to_sql(self.alloc),
+                token.to_sql(self.alloc),
+                peer_ip.to_sql(self.alloc),
+                peer_ip.to_sql(self.alloc),
+                icao.map_or(SqliteParam::Null, |icao| icao.to_sql(self.alloc)),
+                token.to_sql(self.alloc),
+            ]),
         ));
     }
 
@@ -116,10 +171,9 @@ impl<'s, const N: usize> Server<'s, N> {
     /// many contributors there are to the server
     #[inline]
     pub fn remove_immediate(&mut self, endpoint: &Endpoint) {
-        self.statements.push(Statement::WithParams(
-            "DELETE FROM servers WHERE rowid = (SELECT MIN(rowid) FROM servers WHERE endpoint = ?)"
-                .into(),
-            vec![endpoint.to_sql()],
+        self.statements.push(Statement::Parameterized(
+            "DELETE FROM servers WHERE rowid = (SELECT MIN(rowid) FROM servers WHERE endpoint = ?)",
+            bvec!(self.alloc, [endpoint.to_sql(self.alloc)]),
         ));
     }
 
@@ -131,50 +185,57 @@ impl<'s, const N: usize> Server<'s, N> {
     /// time period.
     #[inline]
     pub fn remove_deferred(&mut self, endpoint: &Endpoint) {
-        self.statements.push(Statement::WithParams(
+        self.statements.push(Statement::Parameterized(
             "UPDATE servers SET
                 contributors = jsonb_patch(contributors,json_object(?,NULL)),
                 cont_update = unixepoch('now')
-            WHERE rowid = (SELECT MIN(rowid) FROM servers WHERE endpoint = ?)"
-                .into(),
-            vec![self.peer.to_sql(), endpoint.to_sql()],
+            WHERE rowid = (SELECT MIN(rowid) FROM servers WHERE endpoint = ?)",
+            bvec!(
+                self.alloc,
+                [self.peer.to_sql(self.alloc), endpoint.to_sql(self.alloc)]
+            ),
         ));
     }
 
     /// Create a statement to update one or more server columns
     pub fn update(&mut self, endpoint: &Endpoint, icao: Option<IcaoCode>, token: Option<&Token>) {
         if icao.is_none() && token.is_none() {
-            tracing::warn!("must update either icao or token");
             return;
         }
 
-        let mut query = String::with_capacity(128);
-        query.push_str("UPDATE servers SET ");
-
-        let mut params = Vec::with_capacity(3);
-
-        if let Some(icao) = icao {
-            query.push_str("icao = ?");
-            params.push(SqliteParam::Text(icao.as_ref().into()));
-        }
-
-        if let Some(tok) = token {
-            if !params.is_empty() {
-                query.push_str(", ");
+        let stmt = match (icao, token) {
+            (Some(icao), Some(token)) => Statement::Parameterized(
+                "UPDATE servers SET icao = ?, token = ? WHERE rowid IN (SELECT MIN(rowid) FROM servers WHERE endpoint = ? LIMIT 1)",
+                bvec!(
+                    self.alloc,
+                    [
+                        icao.to_sql(self.alloc),
+                        token.to_sql(self.alloc),
+                        endpoint.to_sql(self.alloc),
+                    ]
+                ),
+            ),
+            (None, Some(token)) => Statement::Parameterized(
+                "UPDATE servers SET token = ? WHERE rowid IN (SELECT MIN(rowid) FROM servers WHERE endpoint = ? LIMIT 1)",
+                bvec!(
+                    self.alloc,
+                    [token.to_sql(self.alloc), endpoint.to_sql(self.alloc),]
+                ),
+            ),
+            (Some(icao), None) => Statement::Parameterized(
+                "UPDATE servers SET icao = ? WHERE rowid IN (SELECT MIN(rowid) FROM servers WHERE endpoint = ? LIMIT 1)",
+                bvec!(
+                    self.alloc,
+                    [icao.to_sql(self.alloc), endpoint.to_sql(self.alloc),]
+                ),
+            ),
+            (None, None) => {
+                tracing::warn!("must update either icao or token");
+                return;
             }
+        };
 
-            query.push_str("token = ?");
-            params.push(tok.to_sql());
-        }
-
-        // We know we are only updating one row, so ideally we would just stick
-        // LIMIT 1 at the end...unfortunately we can't. SQLite only supports LIMIT
-        // on UPDATE queries when built with `SQLITE_ENABLE_UPDATE_DELETE_LIMIT`
-        // ...but that doesn't work https://github.com/rusqlite/rusqlite/issues/1111
-        query.push_str(" WHERE rowid = (SELECT MIN(rowid) FROM servers WHERE endpoint = ?)");
-        params.push(endpoint.to_sql());
-
-        self.statements.push(Statement::WithParams(query, params));
+        self.statements.push(stmt);
     }
 
     /// Create a statement to remove servers with no contributors whose last update is older than the specified duration
@@ -188,34 +249,40 @@ impl<'s, const N: usize> Server<'s, N> {
     }
 }
 
-/// Encodes a coordinate vector as base64 of little endian f64s, the same
-/// convention [`TokenSet`] uses for binary in a text column.
-fn encode_vector(values: &[f64]) -> SqliteParam {
-    let mut blob = smallvec::SmallVec::<[u8; 64]>::new();
+/// Encodes a coordinate vector as base64 of little endian f64s
+fn encode_vector<'bump>(alloc: &'bump Bump, values: &[f64]) -> Vec<u8, &'bump Bump> {
+    // This is essentially our own custom version of data_encoding::encode_append/Encoder, the issue is that they both
+    // rely on using a std::String so we don't have the capability of using custom allocators
+    let item_len = data_encoding::BASE64_NOPAD.encode_len(8);
 
-    for value in values {
-        blob.extend_from_slice(&value.to_le_bytes());
+    let mut blob = Vec::with_capacity_in(item_len * values.len(), alloc);
+    let mut ptr = blob.as_mut_ptr();
+
+    unsafe {
+        for value in values {
+            data_encoding::BASE64_NOPAD.encode_mut(
+                &value.to_le_bytes(),
+                std::slice::from_raw_parts_mut(ptr, item_len),
+            );
+            ptr = ptr.byte_add(item_len);
+        }
+
+        blob.set_len(blob.capacity());
     }
 
-    SqliteParam::Text(data_encoding::BASE64_NOPAD.encode(&blob).into())
-}
-
-impl ToSqlParam for Peer {
-    fn to_sql(&self) -> SqliteParam {
-        use std::fmt::Write as _;
-        let mut cs = compact_str::CompactString::default();
-        write!(&mut cs, "{}", self.ip()).unwrap();
-        SqliteParam::Text(cs)
-    }
+    blob
 }
 
 /// Registration for any node that joins gossip, whatever services it runs.
 ///
 /// Distinct from [`Datacenter`], which records the sites that host gameservers
 /// and is what latency is reported against.
-pub struct Node<'s, const N: usize>(pub &'s mut smallvec::SmallVec<[Statement; N]>);
+pub struct Node<'tx, 'bump> {
+    alloc: &'bump Bump,
+    statements: &'tx mut Vec<Statement<'bump>, &'bump Bump>,
+}
 
-impl<const N: usize> Node<'_, N> {
+impl<'tx, 'bump> Node<'tx, 'bump> {
     #[inline]
     pub fn upsert(
         &mut self,
@@ -224,23 +291,31 @@ impl<const N: usize> Node<'_, N> {
         icao: IcaoCode,
         capabilities: quilkin_types::Capabilities,
     ) {
-        let params = vec![
-            peer.to_sql(),
-            SqliteParam::Integer(qcmp as _),
-            icao.to_sql(),
-            SqliteParam::Text(capabilities.to_string().into()),
-        ];
+        let caps = {
+            use std::io::Write as _;
+            let mut caps =
+                Vec::with_capacity_in(quilkin_types::Capabilities::MAX_STRING_LEN, self.alloc);
+            write!(&mut caps, "{capabilities}").unwrap();
+            caps
+        };
 
-        self.0.push(Statement::WithParams(
+        self.statements.push(Statement::Parameterized(
             "INSERT INTO node (ip,port,icao,capabilities,joined)
                 VALUES (?,?,?,?,unixepoch('now'))
             ON CONFLICT(ip) DO UPDATE SET
                 port = excluded.port,
                 icao = excluded.icao,
                 capabilities = excluded.capabilities,
-                joined = unixepoch('now')"
-                .into(),
-            params,
+                joined = unixepoch('now')",
+            bvec!(
+                self.alloc,
+                [
+                    peer.to_sql(self.alloc),
+                    SqliteParam::Integer(qcmp as _),
+                    icao.to_sql(self.alloc),
+                    SqliteParam::Text(caps),
+                ]
+            ),
         ));
     }
 
@@ -257,15 +332,7 @@ impl<const N: usize> Node<'_, N> {
             "coordinate vectors differ in length",
         );
 
-        let params = vec![
-            peer.to_sql(),
-            SqliteParam::Integer(outgoing.len() as _),
-            encode_vector(outgoing),
-            encode_vector(incoming),
-            SqliteParam::Integer(round as _),
-        ];
-
-        self.0.push(Statement::WithParams(
+        self.statements.push(Statement::Parameterized(
             "INSERT INTO node (ip,dim,outgoing,incoming,round,solved)
                 VALUES (?,?,?,?,?,unixepoch('now'))
             ON CONFLICT(ip) DO UPDATE SET
@@ -273,18 +340,26 @@ impl<const N: usize> Node<'_, N> {
                 outgoing = excluded.outgoing,
                 incoming = excluded.incoming,
                 round = excluded.round,
-                solved = excluded.solved"
-                .into(),
-            params,
+                solved = excluded.solved",
+            bvec!(
+                self.alloc,
+                [
+                    peer.to_sql(self.alloc),
+                    SqliteParam::Integer(outgoing.len() as _),
+                    SqliteParam::Text(encode_vector(self.alloc, outgoing)),
+                    SqliteParam::Text(encode_vector(self.alloc, incoming)),
+                    SqliteParam::Integer(round as _),
+                ]
+            ),
         ));
     }
 
     /// Create a statement to remove the specified node
     #[inline]
     pub fn remove(&mut self, peer: Peer) {
-        self.0.push(Statement::WithParams(
-            "DELETE FROM node WHERE ip = ?".into(),
-            vec![peer.to_sql()],
+        self.statements.push(Statement::Parameterized(
+            "DELETE FROM node WHERE ip = ?",
+            bvec!(self.alloc, [peer.to_sql(self.alloc)]),
         ));
     }
 
@@ -382,18 +457,6 @@ impl<const N: usize> Datacenter<'_, N> {
     }
 }
 
-pub struct Filter<'s, const N: usize>(pub &'s mut smallvec::SmallVec<[Statement; N]>);
-
-impl<const N: usize> Filter<'_, N> {
-    #[inline]
-    pub fn upsert(&mut self, filter: &str) {
-        self.0.push(Statement::WithParams(
-            "INSERT INTO filter (id,filter) VALUES (9999,?) ON CONFLICT(id) DO UPDATE SET filter = excluded.filter".into(),
-            vec![SqliteParam::Text(filter.into())]
-        ));
-    }
-}
-
 pub fn exec_interruptible(
     tx: &InterruptibleTransaction<Transaction<'_>>,
     statements: &[Statement],
@@ -435,5 +498,43 @@ pub fn exec_single_interruptible(
                 .collect::<Vec<(&str, &dyn rusqlite::ToSql)>>()
                 .as_slice(),
         ),
+    }
+}
+
+#[cfg(test)]
+mod test {
+    #[test]
+    fn encodes_vector() {
+        #[track_caller]
+        fn assert_matches(alloc: &bumpalo::Bump, input: &[f64]) {
+            let ours = super::encode_vector(alloc, input);
+
+            let theirs = {
+                let mut o = String::new();
+                static SIGH: data_encoding::Encoding = data_encoding::BASE64_NOPAD;
+                let mut encoder = SIGH.new_encoder(&mut o);
+
+                for v in input {
+                    encoder.append(&v.to_le_bytes());
+                }
+
+                encoder.finalize();
+                o
+            };
+
+            let ours = std::str::from_utf8(&ours).expect("this should not happen");
+
+            assert_eq!(ours, theirs);
+        }
+
+        let mut alloc = bumpalo::Bump::new();
+
+        const TESTS: &[&[f64]] = &[&[1.], &[0.1, 1.1, 0.0], &[99.; 2001], &[]];
+
+        for tests in TESTS {
+            alloc.reset();
+
+            assert_matches(&alloc, tests);
+        }
     }
 }
