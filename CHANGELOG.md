@@ -1,5 +1,44 @@
 # Changelog
 
+# 2026.12.0 (2026-12-10)
+
+## Features
+
+- add locality label to quilkin\_info (#1549)
+- allow setting request metadata on mDS delta streams (#1555)
+
+## Fixes
+
+- restore NIC queue count when attach fails (#1551)
+- delete reverse index \& let space recovery run at page limit (#1543)
+
+## Dependencies
+
+- bump either from 1.18.0 to 1.19.0 (#1544)
+- bump comfy-table from 8.0.0 to 8.0.1 (#1545)
+- bump serde\_json from 1.0.151 to 1.0.154 (#1546)
+- bump tokio-util from 0.7.19 to 0.7.20 (#1547)
+- bump jdx/mise-action from 4 to 5 in the actions group (#1556)
+- update deps to fix deny advisories (#1562)
+- bump prometheus-client from 0.25.1 to 0.26.0 (#1560)
+- bump tonic from 0.14.6 to 0.14.9 (#1559)
+- bump etherparse from 0.21.0 to 0.21.1 (#1563)
+- bump clap from 4.6.7 to 4.6.10 (#1564)
+- bump bytes from 1.12.1 to 1.12.2 (#1565)
+- update pin-project-lite (#1571)
+- bump tonic-prost from 0.14.6 to 0.14.9 (#1558)
+- bump uuid from 1.29.0 to 1.29.3 (#1567)
+- bump schemars from 1.2.2 to 1.2.3 (#1568)
+
+## Other
+
+- Update macos (#1552)
+- Update corrosion/rusqlite/libsqlite3 (#1553)
+- remove LoadBalancer, GameProtocol, Firewall, LocalRateLimit, Debug, Decryptor, Concatenate (#1569)
+- Remove multiple destinations (#1570)
+- Add back `gameserver_sidecar` (#1572)
+- fix changelog.md generation for releases (#1576)
+
 # 2026.10.4 (2026-10-29)
 
 ## Features
