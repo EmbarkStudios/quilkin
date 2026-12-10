@@ -30,11 +30,6 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: knope-dev/action@v2.1.2
-        with:
-          version: 0.23.0
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Compute version
         id: version
         run: |
@@ -44,18 +39,51 @@ jobs:
           ym="$(date -u +%Y).$(date -u +%-m)"
           last=$(git tag -l "v${ym}.*" | sed -nE "s|^v${ym}\.([0-9]+)$|\1|p" | sort -n | tail -1)
           echo "version=${ym}.$(( ${last:--1} + 1 ))" >> "$GITHUB_OUTPUT"
+          echo "previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*')" >> "$GITHUB_OUTPUT"
 
-      - name: Open or update the release PR
-        # `PrepareRelease` exits non-zero when nothing since the last release
-        # warrants one, which is the common case for `chore:`/`ci:`/`docs:`
-        # pushes. knope gives that no distinct exit code, so a genuine failure
-        # (bad token, malformed config) is swallowed here too and shows up as a
-        # release PR that silently stops updating -- check the step log if the PR
-        # ever looks stale.
-        continue-on-error: true
+      # Renders the notes from the PRs merged since the previous tag, configured
+      # in `.github/release-drafter.yml`. Dry run: no draft release is written.
+      - uses: release-drafter/release-drafter@v7
+        id: notes
+        with:
+          dry-run: true
+          from: ${{ steps.version.outputs.previous }}
+
+      - name: Update the changelog and version
+        id: changelog
         run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          knope prepare-release --override-version '${{ steps.version.outputs.version }}' --verbose
+          if [[ -z ${NOTES//[[:space:]]/} ]]; then
+            echo "::notice::No pull requests merged since $PREVIOUS"
+            exit 0
+          fi
+
+          # Releases are listed newest first under the title on line 1.
+          {
+            head -n 1 CHANGELOG.md
+            printf '\n# %s (%s)\n\n%s\n' "$VERSION" "$(date -u +%F)" "$NOTES"
+            tail -n +2 CHANGELOG.md
+          } > "$RUNNER_TEMP/CHANGELOG.md"
+          mv "$RUNNER_TEMP/CHANGELOG.md" CHANGELOG.md
+
+          sed -i "/^\[workspace\.package\]/,/^\[/ s/^version = \".*\"$/version = \"$VERSION\"/" Cargo.toml
+          cargo update --workspace
+          echo "changed=true" >> "$GITHUB_OUTPUT"
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTES: ${{ steps.notes.outputs.body }}
+          PREVIOUS: ${{ steps.version.outputs.previous }}
+          VERSION: ${{ steps.version.outputs.version }}
+
+      # Updates the open release PR rather than opening a duplicate, so the PR
+      # tracks main until it is merged.
+      - uses: peter-evans/create-pull-request@v8
+        if: steps.changelog.outputs.changed == 'true'
+        with:
+          branch: release
+          base: main
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          commit-message: 'chore: release ${{ steps.version.outputs.version }}'
+          title: 'chore: release ${{ steps.version.outputs.version }}'
+          body: |
+            Merging this PR tags `v${{ steps.version.outputs.version }}` and publishes `ghcr.io/embarkstudios/quilkin:${{ steps.version.outputs.version }}`.
+
+            ${{ steps.notes.outputs.body }}

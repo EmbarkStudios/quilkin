@@ -18,24 +18,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
           ref: ${{ github.event.pull_request.merge_commit_sha }}
-
-      - uses: knope-dev/action@v2.1.2
-        with:
-          version: 0.23.0
-          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Gather information
         id: version
         run: echo "version=$(yq '.workspace.package.version' Cargo.toml)" >> "$GITHUB_OUTPUT"
 
-      # Tags the merge commit and creates the GitHub release from the changelog
-      # section `PrepareRelease` wrote.
+      # Tags the merge commit and creates the GitHub release from the version's
+      # section of CHANGELOG.md.
       - name: Tag and release
-        run: knope release
+        run: |
+          heading=$(grep -m1 "^# $VERSION (" CHANGELOG.md)
+          awk -v heading="$heading" '/^# / { found = ($0 == heading); next } found' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --target "$SHA" --title "${heading#\# }" --notes-file "$RUNNER_TEMP/notes.md"
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
 
   # Both are called directly rather than left to the tag push: tags created
   # through the GitHub API with GITHUB_TOKEN do not trigger workflows.

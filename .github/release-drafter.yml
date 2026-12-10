@@ -1,0 +1,51 @@
+# Release notes for the release PR, built from the pull requests merged since
+# the last release. `.github/workflows/prepare-release.yml` writes them into
+# CHANGELOG.md. The conventional commit prefix of the PR title selects the
+# section; the labels are a fallback for titles that do not parse.
+template: $CHANGES
+no-changes-template: ''
+change-template: '- $TITLE ($NUMBERS)'
+change-title-escapes: '\<*_&'
+sort-direction: ascending
+
+categories:
+  - title: Breaking Changes
+    exclusive: true
+    when:
+      - conventional:
+          breaking: true
+      - label: kind/breaking
+  - title: Features
+    exclusive: true
+    when:
+      - conventional:
+          type: feat
+      - label: kind/feature
+  - title: Fixes
+    exclusive: true
+    when:
+      - conventional:
+          type: fix
+      - label: kind/bug
+  - title: Performance
+    exclusive: true
+    when:
+      conventional:
+        type: perf
+  - title: Dependencies
+    exclusive: true
+    when:
+      - label: dependencies
+      - conventional:
+          scope: deps
+  - title: Other
+
+# One entry per dependency when it is bumped more than once in a release.
+group-changes:
+  - pattern: '/^build\(deps\): bump (?<group>.+?) from (?<from>\S+) to (?<to>\S+)(?<group_in> in .+)?$/'
+    title-template: 'bump $GROUP from $FIRST_FROM to $LAST_TO$GROUP_IN'
+
+replacers:
+  - target: change-title
+    search: '/^\w+!?(?:\([^)]*\))?!?: /'
+    replace: ''
