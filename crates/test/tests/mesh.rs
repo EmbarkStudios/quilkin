@@ -238,6 +238,63 @@ trace_test!(datacenter_discovery, {
     assert_config("proxy", proxy_config, &datacenter, 1);
 });
 
+trace_test!(datacenter_discovery_corrosion, {
+    let mut sc = qt::sandbox_config!();
+
+    let icao_code = "EIDW".parse().unwrap();
+
+    sc.push("relay", RelayPailConfig::default(), &[]);
+    sc.push(
+        "agent",
+        AgentPailConfig {
+            icao_code,
+            ..Default::default()
+        },
+        &["relay"],
+    );
+    sc.push(
+        "proxy",
+        ProxyPailConfig {
+            corrosion: true,
+            ..Default::default()
+        },
+        &["relay"],
+    );
+
+    let mut sandbox = sc.spinup().await;
+
+    let Pail::Agent(AgentPail { qcmp_port, .. }) = &sandbox.pails["agent"] else {
+        unreachable!()
+    };
+    let datacenter = quilkin::config::Datacenter {
+        qcmp_port: *qcmp_port,
+        icao_code,
+    };
+    let Pail::Proxy(ProxyPail { config, .. }) = &sandbox.pails["proxy"] else {
+        unreachable!()
+    };
+    let config = config.clone();
+
+    let has_datacenter = || {
+        let dcs = config.dyn_cfg.datacenters().unwrap().read();
+        dcs.iter().any(|dc| *dc.value() == datacenter)
+    };
+    async fn wait_until(condition: impl Fn() -> bool, what: &str) {
+        tokio::time::timeout(std::time::Duration::from_millis(RECV_TIMEOUT), async {
+            while !condition() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"));
+    }
+
+    wait_until(has_datacenter, "the agent's datacenter").await;
+
+    sandbox.stop("agent").await;
+    wait_until(|| !has_datacenter(), "the datacenter to be removed").await;
+});
+
 trace_test!(filter_update, {
     let mut sc = qt::sandbox_config!();
 
@@ -370,187 +427,98 @@ trace_test!(filter_update, {
     }
 });
 
-// Temporary disabled during corrosion changeover
-// trace_test!(relay_restart, {
-//     let mut sc = qt::sandbox_config!();
+trace_test!(
+    /// A corrosion-pull proxy that reconnects to a restarted relay converges on
+    /// its state, including changes made while disconnected.
+    relay_restart, {
+    let mut sc = qt::sandbox_config!();
 
-//     sc.push("server", ServerPailConfig::default(), &[]);
-//     sc.push(
-//         "relay1",
-//         RelayPailConfig {
-//             config: Some(TestConfig {
-//                 filters: FilterChain::try_create([
-//                     Capture::as_filter_config(capture::Config {
-//                         metadata_key: filters::capture::CAPTURED_BYTES.into(),
-//                         strategy: filters::capture::Strategy::Suffix(capture::Suffix {
-//                             size: 0,
-//                             remove: true,
-//                         }),
-//                     })
-//                     .unwrap(),
-//                     TokenRouter::as_filter_config(None).unwrap(),
-//                 ])
-//                 .unwrap(),
-//                 ..Default::default()
-//             }),
-//         },
-//         &[],
-//     );
-//     sc.push(
-//         "relay2",
-//         RelayPailConfig {
-//             config: Some(TestConfig {
-//                 filters: FilterChain::try_create([
-//                     Capture::as_filter_config(capture::Config {
-//                         metadata_key: filters::capture::CAPTURED_BYTES.into(),
-//                         strategy: filters::capture::Strategy::Suffix(capture::Suffix {
-//                             size: 0,
-//                             remove: true,
-//                         }),
-//                     })
-//                     .unwrap(),
-//                     TokenRouter::as_filter_config(None).unwrap(),
-//                 ])
-//                 .unwrap(),
-//                 ..Default::default()
-//             }),
-//         },
-//         &[],
-//     );
-//     sc.push(
-//         "agent",
-//         AgentPailConfig {
-//             endpoints: vec![("server", &[])],
-//             ..Default::default()
-//         },
-//         &["server", "relay1", "relay2"],
-//     );
-//     sc.push("proxy", ProxyPailConfig::default(), &["relay1", "relay2"]);
+    sc.push("server1", ServerPailConfig::default(), &[]);
+    sc.push("server2", ServerPailConfig::default(), &[]);
+    sc.push(
+        "relay",
+        RelayPailConfig {
+            config: Some(TestConfig {
+                filters: FilterChain::try_create([
+                    Capture::as_filter_config(capture::Config {
+                        metadata_key: filters::capture::CAPTURED_BYTES.into(),
+                        strategy: filters::capture::Strategy::Suffix(capture::Suffix {
+                            size: 3,
+                            remove: true,
+                        }),
+                    })
+                    .unwrap(),
+                    TokenRouter::as_filter_config(None).unwrap(),
+                ])
+                .unwrap(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        &[],
+    );
+    sc.push(
+        "agent",
+        AgentPailConfig {
+            endpoints: vec![("server1", "aaa"), ("server2", "bbb")],
+            ..Default::default()
+        },
+        &["server1", "server2", "relay"],
+    );
+    sc.push(
+        "proxy",
+        ProxyPailConfig {
+            corrosion: true,
+            ..Default::default()
+        },
+        &["relay"],
+    );
 
-//     let mut sandbox = sc.spinup().await;
+    let mut sandbox = sc.spinup().await;
 
-//     let (mut server_rx, server_addr) = sandbox.server("server");
-//     let (proxy_address, mut _proxy_delta_rx) = sandbox.proxy("proxy");
+    let (proxy_address, _) = sandbox.proxy("proxy");
+    let (mut server1_rx, _) = sandbox.server("server1");
+    let (mut server2_rx, server2_addr) = sandbox.server("server2");
+    let mut agent_config = sandbox.config_file("agent");
+    let client = sandbox.client();
 
-//     let mut agent_config = sandbox.config_file("agent");
-//     let mut relay1_config = sandbox.config_file("relay1");
-//     let mut relay2_config = sandbox.config_file("relay2");
+    sandbox
+        .block_until_packet_gets_through(b"oneaaa", "one", &client, &proxy_address, &mut server1_rx)
+        .await;
+    sandbox
+        .block_until_packet_gets_through(b"twobbb", "two", &client, &proxy_address, &mut server2_rx)
+        .await;
 
-//     let client = sandbox.client();
+    // Changed while the proxy can't receive it: server1 is removed and the
+    // token of server2 is replaced. The restarted relay has an empty database.
+    sandbox.stop("relay").await;
+    agent_config.update(|config| {
+        config.clusters.insert_default(
+            [Endpoint::with_metadata(
+                server2_addr.into(),
+                quilkin::net::endpoint::Metadata {
+                    token: b"ccc".into(),
+                },
+            )]
+            .into(),
+        );
+    });
+    sandbox.start("relay").await;
 
-//     // Stop relay2 to begin with so we can flip between them later
-//     sandbox.stop("relay2").await;
+    sandbox
+        .block_until_packet_gets_through(b"twoccc", "two", &client, &proxy_address, &mut server2_rx)
+        .await;
 
-//     for i in 0..5 {
-//         // Use token of increasing length to ensure we test update of both filters and clusters on
-//         // each iteration
-//         let token = format!("token-{}", (0..i + 1).map(|_| "x").collect::<String>())
-//             .as_bytes()
-//             .to_vec();
-
-//         relay1_config.update(|config| {
-//             config.filters = FilterChain::try_create([
-//                 Capture::as_labeled_filter_config(
-//                     capture::Config {
-//                         metadata_key: filters::capture::CAPTURED_BYTES.into(),
-//                         strategy: filters::capture::Strategy::Suffix(capture::Suffix {
-//                             size: token.len() as _,
-//                             remove: true,
-//                         }),
-//                     },
-//                     token.len().to_string(),
-//                 )
-//                 .unwrap(),
-//                 TokenRouter::as_filter_config(None).unwrap(),
-//             ])
-//             .unwrap();
-//         });
-//         relay2_config.update(|config| {
-//             config.filters = FilterChain::try_create([
-//                 Capture::as_labeled_filter_config(
-//                     capture::Config {
-//                         metadata_key: filters::capture::CAPTURED_BYTES.into(),
-//                         strategy: filters::capture::Strategy::Suffix(capture::Suffix {
-//                             size: token.len() as _,
-//                             remove: true,
-//                         }),
-//                     },
-//                     token.len().to_string(),
-//                 )
-//                 .unwrap(),
-//                 TokenRouter::as_filter_config(None).unwrap(),
-//             ])
-//             .unwrap();
-//         });
-
-//         agent_config.update(|config| {
-//             config.clusters.insert_default(
-//                 [Endpoint::with_metadata(
-//                     server_addr.into(),
-//                     quilkin::net::endpoint::Metadata {
-//                         tokens: Some(token.clone()).into_iter().collect(),
-//                     },
-//                 )]
-//                 .into(),
-//             );
-//         });
-
-//         let expected = "hello";
-//         let mut msg = expected.as_bytes().to_vec();
-//         msg.extend_from_slice(&token);
-
-//         sandbox
-//             .block_until_packet_gets_through(
-//                 &msg,
-//                 expected,
-//                 &client,
-//                 &proxy_address,
-//                 &mut server_rx,
-//             )
-//             .await;
-
-//         tracing::info!("shutting down relay...");
-
-//         let (stop, start) = if i % 2 == 0 {
-//             ("relay1", "relay2")
-//         } else {
-//             ("relay2", "relay1")
-//         };
-
-//         sandbox.stop(stop).await;
-
-//         tracing::info!(stop, "waiting for relay shutdown completion");
-
-//         // Ensure proxy has realized the connection was lost
-//         sandbox.block_until_not_ready("proxy").await;
-
-//         // Ensure that we haven't cleared the config state and packets for existing sessions can
-//         // still get through
-//         sandbox
-//             .block_until_packet_gets_through(
-//                 &msg,
-//                 expected,
-//                 &client,
-//                 &proxy_address,
-//                 &mut server_rx,
-//             )
-//             .await;
-
-//         sandbox.start(start).await;
-
-//         // Wait for connection to be re-established
-//         sandbox.block_until_ready("proxy").await;
-
-//         tracing::info!("proxy is ready again");
-
-//         sandbox
-//             .block_until_packet_gets_through(
-//                 &msg,
-//                 expected,
-//                 &client,
-//                 &proxy_address,
-//                 &mut server_rx,
-//             )
-//             .await;
-//     }
-// });
+    let Pail::Proxy(ProxyPail { config, .. }) = &sandbox.pails["proxy"] else {
+        unreachable!()
+    };
+    let clusters = config.dyn_cfg.clusters().unwrap().read();
+    for token in [b"aaa", b"bbb"] {
+        let mut destination = None;
+        clusters.destination_for_token(
+            quilkin::net::cluster::TokenHash::new(token),
+            &mut destination,
+        );
+        assert_eq!(destination, None, "a stale token still routes");
+    }
+});

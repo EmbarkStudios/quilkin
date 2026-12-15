@@ -1750,10 +1750,12 @@ impl Service {
         tokio::spawn(async move {
             drop(srx.changed().await);
 
-            trip.shutdown().await;
-
+            // Before the tripwire, which waits for the matchers that open
+            // subscriptions keep alive
             tracing::info!("shutting down corrosion server");
             udp_server.shutdown("graceful shutdown").await;
+
+            trip.shutdown().await;
 
             drop(finished.send(Ok(())));
         });

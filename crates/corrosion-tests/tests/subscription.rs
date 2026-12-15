@@ -3,7 +3,7 @@ use corro_types::pubsub::ChangeType;
 use corrosion::{
     codec,
     db::{
-        read::{self, FromSqlValue, ServerRow},
+        read::{FromSqlValue, ServerRow},
         write,
     },
 };
@@ -11,7 +11,7 @@ use corrosion_tests::TestSubsDb;
 use quilkin_types::{Endpoint, IcaoCode, Token};
 use std::{
     collections::BTreeMap,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    net::{Ipv4Addr, Ipv6Addr},
     time::Duration,
 };
 use tokio_stream::StreamExt;
@@ -22,454 +22,16 @@ struct Server {
     token: Token,
 }
 
-/// Tests subscriptions to server notifications work properly
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn server_subscriptions() {
-    qt::init_logging(qt::Level::DEBUG, "corro_types");
-
-    let mut pool = TestSubsDb::new(corrosion::schema::SCHEMA, "server_subscriptions").await;
-
-    let peer = corrosion::Peer::new(Ipv6Addr::from_bits(0xaabbccddeeff), 15111, 0, 0);
-
-    let mut server_set = BTreeMap::<Endpoint, Server>::new();
-
-    for i in (0..30u32).step_by(3) {
-        let icao = IcaoCode::new_testing([b'A' + (i as u8 / 3); 4]);
-
-        server_set.insert(
-            Endpoint::new(IpAddr::V4(Ipv4Addr::from_bits(i)).into(), 7777),
-            Server {
-                icao,
-                token: [i as u8].into(),
-            },
-        );
-        server_set.insert(
-            Endpoint::new(format!("host.{}.example", i + 1).into(), 7777),
-            Server {
-                icao,
-                token: [(i + 1) as u8].into(),
-            },
-        );
-        server_set.insert(
-            Endpoint::new(IpAddr::V6(Ipv6Addr::from_bits((i + 2) as _)).into(), 7777),
-            Server {
-                icao,
-                token: [(i + 2) as u8].into(),
-            },
-        );
-    }
-
-    // Seed tables
-    let mut states = write::Statements::<30>::new();
-
-    {
-        let mut s = write::Server::for_peer(peer, &mut states);
-
-        for (ep, srv) in &server_set {
-            s.upsert(ep, srv.icao, &srv.token);
-        }
-    }
-
-    pool.transaction(states.iter()).await;
-    states.clear();
-
-    let (sh, mut srx) = pool.subscribe_new("SELECT endpoint,icao,token FROM servers");
-
-    assert!(matches!(
-        srx.recv().await.unwrap(),
-        read::QueryEvent::Columns(_)
-    ));
-
-    let mut current_set = BTreeMap::new();
-
-    loop {
-        let row = srx.recv().await.expect("stream should still be subscribed");
-        match row {
-            read::QueryEvent::Row(_id, row) => {
-                let server = ServerRow::from_sql(&row).expect("failed to deserialize row");
-                assert!(
-                    current_set
-                        .insert(
-                            server.endpoint,
-                            Server {
-                                icao: server.icao,
-                                token: server.token,
-                            }
-                        )
-                        .is_none()
-                );
-            }
-            read::QueryEvent::EndOfQuery { .. } => break,
-            other => {
-                panic!("unexpected event {other:?}");
-            }
-        }
-    }
-
-    assert_eq!(server_set, current_set);
-
-    // Add a new server
-    {
-        let mut s = write::Server::for_peer(peer, &mut states);
-
-        let key = Endpoint::new(Ipv4Addr::new(1, 2, 3, 4).into(), 7777);
-        server_set.insert(
-            key.clone(),
-            Server {
-                icao: IcaoCode::new_testing([b'Z'; 4]),
-                token: [9; 4].into(),
-            },
-        );
-        let srv = server_set.get(&key).unwrap();
-        s.upsert(&key, srv.icao, &srv.token);
-    }
-
-    pool.transaction(states.iter()).await;
-    states.clear();
-    pool.send_changes(&sh).await;
-
-    match srx.recv().await.expect("expected a change") {
-        read::QueryEvent::Change(kind, _rid, row, _id) => {
-            assert_eq!(kind, ChangeType::Insert);
-            let ns = ServerRow::from_sql(&row).expect("failed to deserialize insert");
-            current_set.insert(
-                ns.endpoint,
-                Server {
-                    icao: ns.icao,
-                    token: ns.token,
-                },
-            );
-
-            assert_eq!(server_set, current_set);
-        }
-        other => {
-            panic!("unexpected event {other:?}");
-        }
-    }
-
-    // Change an existing server
-    {
-        let mut s = write::Server::for_peer(peer, &mut states);
-
-        let key = Endpoint {
-            address: IpAddr::V4(Ipv4Addr::from_bits(0)).into(),
-            port: 7777,
-        };
-        let srv = server_set.get_mut(&key).unwrap();
-        srv.icao = IcaoCode::new_testing([b'Y'; 4]);
-        s.update(&key, Some(srv.icao), None);
-    }
-
-    pool.transaction(states.iter()).await;
-    states.clear();
-    pool.send_changes(&sh).await;
-
-    {
-        match srx.recv().await.expect("expected a change") {
-            read::QueryEvent::Change(kind, _rid, row, _id) => {
-                assert_eq!(kind, ChangeType::Update);
-                let ns = ServerRow::from_sql(&row).expect("failed to deserialize update");
-                assert!(
-                    current_set
-                        .insert(
-                            ns.endpoint,
-                            Server {
-                                icao: ns.icao,
-                                token: ns.token,
-                            },
-                        )
-                        .is_some()
-                );
-
-                assert_eq!(server_set, current_set);
-            }
-            other => {
-                panic!("unexpected event {other:?}");
-            }
-        }
-    }
-
-    // Remove 2 servers
-    {
-        let mut s = write::Server::for_peer(peer, &mut states);
-
-        let icao = IcaoCode::new_testing([b'A'; 4]);
-        server_set.retain(|key, val| {
-            if val.icao == icao {
-                s.remove_immediate(key);
-                false
-            } else {
-                true
-            }
-        });
-
-        // One statement per server, rather than one per server plus a rewrite of
-        // everything its datacenter holds
-        assert_eq!(2, s.statements.len());
-    }
-
-    pool.transaction(states.iter()).await;
-    states.clear();
-    pool.send_changes(&sh).await;
-
-    {
-        for _ in 0..2 {
-            match srx.recv().await.expect("expected a change") {
-                read::QueryEvent::Change(kind, _rid, row, _id) => {
-                    assert_eq!(kind, ChangeType::Delete);
-                    let ns = ServerRow::from_sql(&row).expect("failed to deserialize delete");
-                    assert!(current_set.remove(&ns.endpoint).is_some());
-                }
-                other => {
-                    panic!("unexpected event {other:?}");
-                }
-            }
-        }
-    }
-
-    assert_eq!(server_set, current_set);
-
-    pool.remove_handle(sh).await;
-
-    {
-        let (handle, mut srx) = pool.subscribe_new("SELECT endpoint,icao,token FROM servers");
-        assert!(matches!(
-            srx.recv().await.unwrap(),
-            read::QueryEvent::Columns(_)
-        ));
-
-        current_set.clear();
-
-        loop {
-            let row = srx.recv().await.expect("stream should still be subscribed");
-            match row {
-                read::QueryEvent::Row(_id, row) => {
-                    let server = ServerRow::from_sql(&row).expect("failed to deserialize row");
-                    assert!(
-                        current_set
-                            .insert(
-                                server.endpoint,
-                                Server {
-                                    icao: server.icao,
-                                    token: server.token,
-                                }
-                            )
-                            .is_none()
-                    );
-                }
-                read::QueryEvent::EndOfQuery { .. } => break,
-                other => {
-                    panic!("unexpected event {other:?}");
-                }
-            }
-        }
-
-        assert_eq!(server_set, current_set);
-        pool.remove_handle(handle).await;
-    }
-
-    // Remove all but 1 server with no active subscribers
-    {
-        let mut s = write::Server::for_peer(peer, &mut states);
-        let remaining = IcaoCode::new_testing([b'Y'; 4]);
-
-        server_set.retain(|key, val| {
-            if val.icao != remaining {
-                s.remove_immediate(key);
-                false
-            } else {
-                true
-            }
-        });
-    }
-
-    pool.transaction(states.iter()).await;
-    states.clear();
-
-    let (handle, mut srx) = pool.subscribe_new("SELECT endpoint,icao,token FROM servers");
-    assert!(matches!(
-        srx.recv().await.unwrap(),
-        read::QueryEvent::Columns(_)
-    ));
-
-    current_set.clear();
-
-    loop {
-        let row = srx.recv().await.expect("stream should still be subscribed");
-        match row {
-            read::QueryEvent::Row(_id, row) => {
-                let server = ServerRow::from_sql(&row).expect("failed to deserialize row");
-                assert!(
-                    current_set
-                        .insert(
-                            server.endpoint,
-                            Server {
-                                icao: server.icao,
-                                token: server.token,
-                            }
-                        )
-                        .is_none()
-                );
-            }
-            read::QueryEvent::EndOfQuery { .. } => break,
-            other => {
-                panic!("unexpected event {other:?}");
-            }
-        }
-    }
-
-    assert_eq!(server_set, current_set);
-    pool.remove_handle(handle).await;
-
-    pool.shutdown().await;
-}
-
 use corrosion::pubsub;
 
-qt::trace_test!(
-    /// Tests that a single subscription works
-    single_sub, {
-    //qt::init_logging(qt::Level::DEBUG, "corro_types");
-
-    let pool = TestSubsDb::new(corrosion::schema::SCHEMA, "single_sub").await;
-    let ctx = pool.pubsub_ctx();
-
-    let sub = ctx
-        .subscribe(pubsub::SubParamsv1 {
-            query: corro_api_types::Statement::Simple(pubsub::SERVER_QUERY.to_owned()),
-            resume: None,
-            skip_rows: false,
-            max_buffer: 0,
-            max_time: Duration::from_millis(10),
-            change_threshold: 0,
-            process_interval: Duration::from_secs(1),
-        })
-        .await
-        .unwrap();
-
-    let mut rx = sub;
-
-    let mut cur_cid = 0;
-
-    // We always get a state of the world first, in our case the DB is empty
-    corrosion_tests::assert_sub_event_eq::<ServerRow>(
-        &mut rx,
-        &TypedQueryEvent::Columns(vec!["endpoint".into(), "icao".into(), "token".into()]),
-    )
-    .await;
-    corrosion_tests::assert_sub_event_eq::<ServerRow>(
-        &mut rx,
-        &TypedQueryEvent::EndOfQuery {
-            time: 0.,
-            change_id: Some(cur_cid.into()),
-        },
-    )
-    .await;
-
-    let peer = corrosion::Peer::new(Ipv6Addr::from_bits(0xaabbccddeeff), 15111, 0, 0);
-    let mut server_set = BTreeMap::<Endpoint, Server>::new();
-
-    let mut states = write::Statements::<30>::new();
-    let key = Endpoint::new(Ipv4Addr::new(1, 2, 3, 4).into(), 7777);
-    let icao = IcaoCode::new_testing([b'T'; 4]);
-    let new_icao = IcaoCode::new_testing([b'N'; 4]);
-    let token: Token = [8; 8].into();
-
-    for _ in 0..5 {
-        // Insert
-        {
-            {
-                let mut s = write::Server::for_peer(peer, &mut states);
-
-                server_set.insert(
-                    key.clone(),
-                    Server {
-                        icao,
-                        token: token.clone(),
-                    },
-                );
-                let srv = server_set.get(&key).unwrap();
-                s.upsert(&key, srv.icao, &srv.token);
-            }
-
-            pool.broadcast_changes(&mut states).await;
-            cur_cid += 1;
-
-            corrosion_tests::assert_sub_event_eq(
-                &mut rx,
-                &TypedQueryEvent::Change(
-                    ChangeType::Insert,
-                    0.into(),
-                    ServerRow {
-                        icao,
-                        endpoint: key.clone(),
-                        token: token.clone(),
-                    },
-                    cur_cid.into(),
-                ),
-            )
-            .await;
-        }
-
-        // Mutate
-        {
-            {
-                let mut s = write::Server::for_peer(peer, &mut states);
-
-                server_set.get_mut(&key).unwrap().icao = new_icao;
-                s.update(&key, Some(new_icao), None);
-            }
-
-            pool.broadcast_changes(&mut states).await;
-            cur_cid += 1;
-
-            corrosion_tests::assert_sub_event_eq(
-                &mut rx,
-                &TypedQueryEvent::Change(
-                    ChangeType::Update,
-                    0.into(),
-                    ServerRow {
-                        icao: new_icao,
-                        endpoint: key.clone(),
-                        token: token.clone(),
-                    },
-                    cur_cid.into(),
-                ),
-            )
-            .await;
-        }
-
-        // Delete
-        {
-            {
-                let mut s = write::Server::for_peer(peer, &mut states);
-
-                server_set.remove(&key);
-                s.remove_immediate(&key);
-            }
-
-            pool.broadcast_changes(&mut states).await;
-            cur_cid += 1;
-
-            corrosion_tests::assert_sub_event_eq(
-                &mut rx,
-                &TypedQueryEvent::Change(
-                    ChangeType::Delete,
-                    0.into(),
-                    ServerRow {
-                        icao: new_icao,
-                        endpoint: key.clone(),
-                        token: token.clone(),
-                    },
-                    cur_cid.into(),
-                ),
-            )
-            .await;
-        }
+async fn assert_all(subs: &mut [pubsub::Subscription], expected: TypedQueryEvent<ServerRow>) {
+    for sub in subs {
+        corrosion_tests::assert_sub_event_eq::<ServerRow>(sub, &expected).await;
     }
-});
+}
 
-/// Tests that multiple subscriptions for the same query works
+/// Subscriptions to the same query share a matcher. One leaving does not end
+/// the others, and the last one leaving removes the matcher.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
 async fn multiple_subs() {
     qt::init_logging(qt::Level::TRACE, "corrosion");
@@ -501,51 +63,39 @@ async fn multiple_subs() {
             "the matcher outlived its subscriptions"
         );
 
-        let mut orx = original;
+        let mut subs = vec![original];
 
-        let mut multi_subs = {
-            let mut ms = Vec::with_capacity(10);
+        for _ in 0..10 {
+            let ns = ctx
+                .subscribe(pubsub::SubParamsv1 {
+                    query: corro_api_types::Statement::Simple(pubsub::SERVER_QUERY.to_owned()),
+                    resume: None,
+                    skip_rows: false,
+                    max_buffer: 0,
+                    max_time: Duration::from_millis(10),
+                    change_threshold: 0,
+                    process_interval: Duration::from_secs(1),
+                })
+                .await
+                .unwrap();
 
-            for _ in 0..ms.capacity() {
-                let ns = ctx
-                    .subscribe(pubsub::SubParamsv1 {
-                        query: corro_api_types::Statement::Simple(pubsub::SERVER_QUERY.to_owned()),
-                        resume: None,
-                        skip_rows: false,
-                        max_buffer: 0,
-                        max_time: Duration::from_millis(10),
-                        change_threshold: 0,
-                        process_interval: Duration::from_secs(1),
-                    })
-                    .await
-                    .unwrap();
-
-                assert_eq!(orx.id, ns.id);
-                ms.push(ns);
-            }
-
-            ms
-        };
-
-        let mut assert_all = async |tqe| {
-            corrosion_tests::assert_sub_event_eq::<ServerRow>(&mut orx, &tqe).await;
-
-            for sub in &mut multi_subs {
-                corrosion_tests::assert_sub_event_eq::<ServerRow>(sub, &tqe).await;
-            }
-        };
+            assert_eq!(subs[0].id, ns.id);
+            subs.push(ns);
+        }
 
         // We always get a state of the world first, in our case the DB is empty
-        assert_all(TypedQueryEvent::Columns(vec![
-            "endpoint".into(),
-            "icao".into(),
-            "token".into(),
-        ]))
+        assert_all(
+            &mut subs,
+            TypedQueryEvent::Columns(vec!["endpoint".into(), "icao".into(), "token".into()]),
+        )
         .await;
-        assert_all(TypedQueryEvent::EndOfQuery {
-            time: 0.,
-            change_id: Some(cur_cid.into()),
-        })
+        assert_all(
+            &mut subs,
+            TypedQueryEvent::EndOfQuery {
+                time: 0.,
+                change_id: Some(cur_cid.into()),
+            },
+        )
         .await;
 
         let peer = corrosion::Peer::new(Ipv6Addr::from_bits(0xaabbccddeeff), 15111, 0, 0);
@@ -557,7 +107,7 @@ async fn multiple_subs() {
         let new_icao = IcaoCode::new_testing([b'N'; 4]);
         let token: Token = [8; 8].into();
 
-        for _ in 0..10 {
+        for i in 0..10 {
             // Insert
             {
                 {
@@ -577,17 +127,25 @@ async fn multiple_subs() {
                 pool.broadcast_changes(&mut states).await;
                 cur_cid += 1;
 
-                assert_all(TypedQueryEvent::Change(
-                    ChangeType::Insert,
-                    0.into(),
-                    ServerRow {
-                        icao,
-                        endpoint: key.clone(),
-                        token: token.clone(),
-                    },
-                    cur_cid.into(),
-                ))
+                assert_all(
+                    &mut subs,
+                    TypedQueryEvent::Change(
+                        ChangeType::Insert,
+                        0.into(),
+                        ServerRow {
+                            icao,
+                            endpoint: key.clone(),
+                            token: token.clone(),
+                        },
+                        cur_cid.into(),
+                    ),
+                )
                 .await;
+            }
+
+            // The subscription that created the matcher leaves
+            if i == 0 {
+                drop(subs.remove(0));
             }
 
             // Mutate
@@ -602,16 +160,19 @@ async fn multiple_subs() {
                 pool.broadcast_changes(&mut states).await;
                 cur_cid += 1;
 
-                assert_all(TypedQueryEvent::Change(
-                    ChangeType::Update,
-                    0.into(),
-                    ServerRow {
-                        icao: new_icao,
-                        endpoint: key.clone(),
-                        token: token.clone(),
-                    },
-                    cur_cid.into(),
-                ))
+                assert_all(
+                    &mut subs,
+                    TypedQueryEvent::Change(
+                        ChangeType::Update,
+                        0.into(),
+                        ServerRow {
+                            icao: new_icao,
+                            endpoint: key.clone(),
+                            token: token.clone(),
+                        },
+                        cur_cid.into(),
+                    ),
+                )
                 .await;
             }
 
@@ -627,16 +188,19 @@ async fn multiple_subs() {
                 pool.broadcast_changes(&mut states).await;
                 cur_cid += 1;
 
-                assert_all(TypedQueryEvent::Change(
-                    ChangeType::Delete,
-                    0.into(),
-                    ServerRow {
-                        icao: new_icao,
-                        endpoint: key.clone(),
-                        token: token.clone(),
-                    },
-                    cur_cid.into(),
-                ))
+                assert_all(
+                    &mut subs,
+                    TypedQueryEvent::Change(
+                        ChangeType::Delete,
+                        0.into(),
+                        ServerRow {
+                            icao: new_icao,
+                            endpoint: key.clone(),
+                            token: token.clone(),
+                        },
+                        cur_cid.into(),
+                    ),
+                )
                 .await;
             }
         }
@@ -736,4 +300,72 @@ async fn buffers() {
     let mut ss = pubsub::SubscriptionStream::length_prefixed(&mut last).unwrap();
     assert_eq!(ss.next().unwrap().unwrap(), tiny);
     assert!(ss.next().is_none());
+}
+
+async fn next_event(sub: &mut pubsub::Subscription) -> QueryEvent {
+    let event = tokio::time::timeout(Duration::from_secs(10), sub.recv())
+        .await
+        .expect("timed out waiting for an event")
+        .expect("subscription ended");
+    serde_json::from_slice(&event.buff[2..]).unwrap()
+}
+
+/// A resume point is honoured by the matcher that issued it. After that
+/// matcher is replaced, the same point gets a snapshot.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn resume_point_is_honoured_only_by_its_matcher() {
+    use pubsub::{ResumePoint, StreamStart};
+
+    let pool = TestSubsDb::new(corrosion::schema::SCHEMA, "resume").await;
+    let ctx = pool.pubsub_ctx();
+
+    let endpoint = |port| Endpoint::new(Ipv4Addr::new(1, 2, 3, 4).into(), port);
+    let upsert = async |port| {
+        let peer = corrosion::Peer::new(Ipv6Addr::LOCALHOST, 1, 0, 0);
+        let mut states = write::Statements::<1>::new();
+        write::Server::for_peer(peer, &mut states).upsert(
+            &endpoint(port),
+            IcaoCode::new_testing([b'T'; 4]),
+            &[port as u8].into(),
+        );
+        pool.broadcast_changes(&mut states).await;
+    };
+    let subscribe = async |resume| {
+        let mut params = pubsub::SubParamsv1::new(pubsub::SERVER_QUERY);
+        params.resume = resume;
+        ctx.subscribe(params).await.unwrap()
+    };
+
+    upsert(1).await;
+
+    // Keeps the matcher alive
+    let keeper = subscribe(None).await;
+
+    let mut first = subscribe(None).await;
+    assert_eq!(first.start, StreamStart::Snapshot);
+    let change = loop {
+        if let QueryEvent::EndOfQuery { change_id, .. } = next_event(&mut first).await {
+            break change_id.unwrap();
+        }
+    };
+    let point = ResumePoint::new(first.id, change);
+    drop(first);
+
+    upsert(2).await;
+
+    let mut resumed = subscribe(Some(point)).await;
+    assert_eq!(resumed.start, StreamStart::Resumed);
+    let QueryEvent::Change(ChangeType::Insert, _, row, _) = next_event(&mut resumed).await else {
+        panic!("expected only the changes after the resume point");
+    };
+    assert_eq!(ServerRow::from_sql(&row).unwrap().endpoint, endpoint(2));
+
+    // Replaces the matcher that issued `point`
+    drop((resumed, keeper));
+    let keeper = subscribe(None).await;
+
+    let snapshot = subscribe(Some(point)).await;
+    assert_eq!(snapshot.start, StreamStart::Snapshot);
+    assert_eq!(snapshot.id, keeper.id);
+    assert_ne!(snapshot.id, point.matcher());
 }

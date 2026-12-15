@@ -328,10 +328,18 @@ impl Server {
         tracing::debug!(%peer, "peer connection closed");
     }
 
+    /// Closes every connection, waiting up to 5s for the peers to be told.
     pub async fn shutdown(self, reason: &str) {
         self.endpoint
             .close(quinn::VarInt::from_u32(0), reason.as_bytes());
         drop(self.task.await);
+
+        if tokio::time::timeout(std::time::Duration::from_secs(5), self.endpoint.wait_idle())
+            .await
+            .is_err()
+        {
+            tracing::warn!("connections did not close within 5s");
+        }
 
         // Cleans up all of the subscription databases
         self.pubsub_ctx.shutdown().await;
@@ -460,7 +468,14 @@ mod v1_impl {
                 renewal.abort();
                 mutator.disconnected(peer).await;
                 mutator.left(peer).await;
-                std::panic::resume_unwind(error.into_panic());
+                if error.is_panic() {
+                    std::panic::resume_unwind(error.into_panic());
+                }
+
+                // Only runtime shutdown cancels the writer, which also
+                // cancels this task
+                let never: std::convert::Infallible = std::future::pending().await;
+                match never {}
             }
         };
 

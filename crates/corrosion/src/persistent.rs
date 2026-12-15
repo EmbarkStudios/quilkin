@@ -5,6 +5,7 @@ pub mod client;
 mod error;
 pub mod mutator;
 pub mod proto;
+pub mod replica;
 pub mod server;
 
 pub use corro_api_types::{ExecResponse, ExecResult};
