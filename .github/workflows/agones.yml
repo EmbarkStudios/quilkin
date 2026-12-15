@@ -27,7 +27,6 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   IMAGE_TAG: quilkin:ci
-  NEXTEST_PROFILE: ci
 
 jobs:
   agones:

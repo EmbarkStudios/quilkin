@@ -214,7 +214,7 @@ use corrosion::{
     api::{ChangeId, SqliteValue},
     db::read::FromSqlValue,
     persistent::client,
-    pubsub::{self, SubParamsv1 as SubParams},
+    pubsub::{self, ResumePoint, StreamStart, SubParamsv1 as SubParams},
 };
 
 #[derive(Copy, Clone)]
@@ -281,4 +281,4 @@ impl<T> std::ops::IndexMut<Which> for QuerySet<T> {
     }
 }
 
-type ChangeIds = QuerySet<corrosion::pubsub::ChangeId>;
+type ResumePoints = QuerySet<ResumePoint>;

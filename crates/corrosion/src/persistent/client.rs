@@ -417,6 +417,7 @@ pub struct SubClientStream {
     /// The QCMP port the server advertised, if it serves QCMP and is recent
     /// enough to advertise it.
     pub qcmp_port: Option<u16>,
+    pub start: pubsub::StreamStart,
     /// The stream of changes that match the subscription query
     ///
     /// Dropping this will terminate the subscription on the remote server,
@@ -449,6 +450,7 @@ impl SubscriptionClient {
             id: res.id,
             query_hash: res.query_hash,
             qcmp_port: res.qcmp_port,
+            start: res.start,
             rx: reqrx,
         };
 

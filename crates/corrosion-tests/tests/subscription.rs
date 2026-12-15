@@ -337,7 +337,7 @@ qt::trace_test!(
     let sub = ctx
         .subscribe(pubsub::SubParamsv1 {
             query: corro_api_types::Statement::Simple(pubsub::SERVER_QUERY.to_owned()),
-            from: None,
+            resume: None,
             skip_rows: false,
             max_buffer: 0,
             max_time: Duration::from_millis(10),
@@ -485,7 +485,7 @@ async fn multiple_subs() {
         let original = ctx
             .subscribe(pubsub::SubParamsv1 {
                 query: corro_api_types::Statement::Simple(pubsub::SERVER_QUERY.to_owned()),
-                from: None,
+                resume: None,
                 skip_rows: false,
                 max_buffer: 0,
                 max_time: Duration::from_millis(10),
@@ -510,7 +510,7 @@ async fn multiple_subs() {
                 let ns = ctx
                     .subscribe(pubsub::SubParamsv1 {
                         query: corro_api_types::Statement::Simple(pubsub::SERVER_QUERY.to_owned()),
-                        from: None,
+                        resume: None,
                         skip_rows: false,
                         max_buffer: 0,
                         max_time: Duration::from_millis(10),

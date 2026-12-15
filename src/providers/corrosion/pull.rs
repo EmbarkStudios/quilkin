@@ -2,10 +2,45 @@ use super::*;
 
 use corrosion::persistent;
 
+/// The position of a subscription in the changes of its matcher.
+struct Cursor {
+    matcher: uuid::Uuid,
+    change: Option<ChangeId>,
+}
+
+impl Cursor {
+    /// `previous` is kept only if `stream` resumed from it.
+    fn new(stream: &client::SubClientStream, previous: Option<ResumePoint>) -> Self {
+        let change = match stream.start {
+            StreamStart::Resumed => previous
+                .filter(|point| point.matcher() == stream.id)
+                .map(|point| point.change()),
+            StreamStart::Snapshot => None,
+        };
+
+        Self {
+            matcher: stream.id,
+            change,
+        }
+    }
+
+    #[inline]
+    fn advance(&mut self, change: ChangeId) {
+        self.change = Some(change);
+    }
+
+    #[inline]
+    fn resume_point(&self) -> Option<ResumePoint> {
+        self.change
+            .map(|change| ResumePoint::new(self.matcher, change))
+    }
+}
+
 struct Sub {
     #[allow(unused)]
     client: client::SubscriptionClient,
     stream: client::SubClientStream,
+    cursor: Cursor,
 }
 
 struct SubState {
@@ -21,15 +56,22 @@ struct SubState {
     filter: Sub,
 }
 
+impl SubState {
+    fn resume_points(&self) -> ResumePoints {
+        let mut points = QuerySet::new();
+        points[Which::Servers] = self.servers.cursor.resume_point();
+        points[Which::Clusters] = self.clusters.cursor.resume_point();
+        points[Which::Filter] = self.filter.cursor.resume_point();
+        points
+    }
+}
+
 pub(super) async fn corrosion_subscribe(
     state: State,
     endpoints: CorrosionAddrs,
     hc: HealthCheck,
 ) -> crate::Result<()> {
-    // Each query keeps track of the latest change id it has received, if we
-    // disconnect from a remote server, we can send this when subscribing to
-    // (hopefully) be able to catch up to the state of that server more quickly
-    let mut change_ids = QuerySet::new();
+    let mut resume_points = QuerySet::new();
 
     // Sent at subscribe so the server can register this node, letting others
     // measure it. Absent when this node serves no QCMP.
@@ -43,15 +85,15 @@ pub(super) async fn corrosion_subscribe(
 
     loop {
         let connect_to_corrosion = connect_first(&endpoints, |addr| {
-            let cids = change_ids.clone();
+            let points = resume_points.clone();
             async move {
-                connect_and_sub(&addr, &cids, identity)
+                connect_and_sub(&addr, &points, identity)
                     .instrument(tracing::debug_span!("connect_and_sub", address = %addr))
                     .await
             }
         });
 
-        let (sstate, address) = match connect_to_corrosion
+        let (mut sstate, address) = match connect_to_corrosion
             .instrument(tracing::trace_span!("corrosion_subscribe"))
             .await
         {
@@ -90,10 +132,12 @@ pub(super) async fn corrosion_subscribe(
         let _res = {
             let _metrics = crate::metrics::ActiveProviderMetrics::new(address.to_string());
 
-            process_subscription_events(&state, sstate, &mut change_ids)
-                .await
+            process_subscription_events(&state, &mut sstate)
                 .instrument(tracing::debug_span!("corrosion subscription events", %address))
+                .await
         };
+
+        resume_points = sstate.resume_points();
 
         tracing::info!(%address, "lost connection to corrosion server");
 
@@ -105,7 +149,7 @@ pub(super) async fn corrosion_subscribe(
 /// date with cluster status
 async fn connect_and_sub(
     addr: &crate::net::EndpointAddress,
-    change_ids: &ChangeIds,
+    resume_points: &ResumePoints,
     identity: Option<(u16, quilkin_types::IcaoCode, quilkin_types::Capabilities)>,
 ) -> crate::Result<SubState> {
     tracing::debug!("connecting to corrosion server");
@@ -123,11 +167,11 @@ async fn connect_and_sub(
     let mut js = tokio::task::JoinSet::new();
     js.spawn({
         let root = root.clone();
-        let from = change_ids[Which::Servers];
+        let resume = resume_points[Which::Servers];
 
         async move {
             let mut sp = SubParams::new(pubsub::SERVER_QUERY);
-            sp.from = from;
+            sp.resume = resume;
             // Only the first subscription registers; the row is keyed by
             // address, so repeating it on the other two would just rewrite it.
             (
@@ -138,11 +182,11 @@ async fn connect_and_sub(
     });
     js.spawn({
         let root = root.clone();
-        let from = change_ids[Which::Clusters];
+        let resume = resume_points[Which::Clusters];
 
         async move {
             let mut sp = SubParams::new(pubsub::DC_QUERY);
-            sp.from = from;
+            sp.resume = resume;
             (
                 client::SubscriptionClient::connect(root, sp, None).await,
                 Which::Clusters,
@@ -151,11 +195,11 @@ async fn connect_and_sub(
     });
     js.spawn({
         let root = root.clone();
-        let from = change_ids[Which::Filter];
+        let resume = resume_points[Which::Filter];
 
         async move {
             let mut sp = SubParams::new(pubsub::FILTER_QUERY);
-            sp.from = from;
+            sp.resume = resume;
             (
                 client::SubscriptionClient::connect(root, sp, None).await,
                 Which::Filter,
@@ -169,7 +213,12 @@ async fn connect_and_sub(
         let (result, which) = result.wrap_err("failed to join subscribe task")?;
         let (client, stream) =
             result.with_context(|| format!("failed to subscribe to '{which}' query"))?;
-        sub_set[which] = Some(Sub { client, stream });
+        let cursor = Cursor::new(&stream, resume_points[which]);
+        sub_set[which] = Some(Sub {
+            client,
+            stream,
+            cursor,
+        });
     }
 
     tracing::debug!("subscribed to corrosion server");
@@ -186,16 +235,12 @@ async fn connect_and_sub(
 
 /// The actual core of the event loop, applies the events from the authoritative
 /// server to reflect its state locally
-async fn process_subscription_events(
-    state: &State,
-    mut sstate: SubState,
-    change_ids: &mut ChangeIds,
-) -> crate::Result<()> {
+async fn process_subscription_events(state: &State, sstate: &mut SubState) -> crate::Result<()> {
     use corrosion::{db::read as db, persistent::SubMetrics, pubsub::SubscriptionStream};
     use pubsub::ChangeType;
 
     let process_server_events = |events: Option<SubscriptionStream>,
-                                 cid: &mut Option<ChangeId>,
+                                 cursor: &mut Cursor,
                                  subm: &mut SubMetrics|
      -> crate::Result<()> {
         let events = events.context("subscription was closed")?;
@@ -203,12 +248,14 @@ async fn process_subscription_events(
             return Ok(());
         };
 
-        *cid = Some(servers.write().corrosion_apply(events, subm));
+        if let Some(change) = servers.write().corrosion_apply(events, subm) {
+            cursor.advance(change);
+        }
         Ok(())
     };
 
     let process_cluster_events = |events: Option<SubscriptionStream>,
-                                  cid: &mut Option<ChangeId>,
+                                  cursor: &mut Cursor,
                                   subm: &mut SubMetrics|
      -> crate::Result<()> {
         let events = events.context("subscription was closed")?;
@@ -219,7 +266,7 @@ async fn process_subscription_events(
 
         use crate::config::Datacenter;
 
-        process_events(events, cid, subm, |ct, row| {
+        process_events(events, cursor, subm, |ct, row| {
             let dc =
                 db::DatacenterRow::from_sql(row).context("failed to deserialize datacenter row")?;
 
@@ -249,7 +296,7 @@ async fn process_subscription_events(
     };
 
     let process_filter_events = |events: Option<SubscriptionStream>,
-                                 cid: &mut Option<ChangeId>,
+                                 cursor: &mut Cursor,
                                  subm: &mut SubMetrics|
      -> crate::Result<()> {
         let events = events.context("subscription was closed")?;
@@ -258,7 +305,7 @@ async fn process_subscription_events(
             return Ok(());
         };
 
-        process_events(events, cid, subm, |ct, row| {
+        process_events(events, cursor, subm, |ct, row| {
             match ct {
                 ChangeType::Insert | ChangeType::Update => {
                     let column = row.first().context("missing 'filter' column")?;
@@ -297,17 +344,17 @@ async fn process_subscription_events(
             sc = sstate.servers.stream.rx.recv() => {
                 let span = tracing::info_span!("servers");
                 let _s = span.enter();
-                process_server_events(sc, &mut change_ids[Which::Servers], &mut subm).context("processing 'servers' event").map(|_|"servers")
+                process_server_events(sc, &mut sstate.servers.cursor, &mut subm).context("processing 'servers' event").map(|_|"servers")
             }
             dc = sstate.clusters.stream.rx.recv() => {
                 let span = tracing::info_span!("clusters");
                 let _s = span.enter();
-                process_cluster_events(dc, &mut change_ids[Which::Clusters], &mut subm).context("processing 'clusters' event").map(|_|"clusters")
+                process_cluster_events(dc, &mut sstate.clusters.cursor, &mut subm).context("processing 'clusters' event").map(|_|"clusters")
             }
             fc = sstate.filter.stream.rx.recv() => {
                 let span = tracing::info_span!("filter");
                 let _s = span.enter();
-                process_filter_events(fc, &mut change_ids[Which::Filter], &mut subm).context("processing 'filter' event").map(|_|"filter")
+                process_filter_events(fc, &mut sstate.filter.cursor, &mut subm).context("processing 'filter' event").map(|_|"filter")
             }
         };
 
@@ -329,14 +376,14 @@ async fn process_subscription_events(
     }
 }
 
-/// Applies a block of subscription events, tracking the latest change id seen
+/// Applies a block of subscription events, advancing `cursor`.
 ///
 /// `apply` is called with each row that changed, receiving [`ChangeType::Insert`]
 /// for rows in the initial query state. Application failures are logged and
 /// counted, but don't stop processing of the remaining events.
 fn process_events(
     events: corrosion::pubsub::SubscriptionStream,
-    cid: &mut Option<ChangeId>,
+    cursor: &mut Cursor,
     subm: &mut corrosion::persistent::SubMetrics,
     mut apply: impl FnMut(pubsub::ChangeType, &[SqliteValue]) -> crate::Result<()>,
 ) {
@@ -363,7 +410,7 @@ fn process_events(
                     continue;
                 }
 
-                *cid = Some(id);
+                cursor.advance(id);
             }
             // The state of a row in the initial query
             QueryEvent::Row(_rid, row) => {
@@ -379,7 +426,9 @@ fn process_events(
             // Marks the end of the initial query to catch us up to the current state of the server
             QueryEvent::EndOfQuery { time, change_id } => {
                 tracing::debug!(elapsed = ?Duration::from_secs_f64(time), ?change_id, "received initial state");
-                *cid = change_id;
+                if let Some(change) = change_id {
+                    cursor.advance(change);
+                }
             }
             QueryEvent::Columns(_) => {
                 // irrelevant
