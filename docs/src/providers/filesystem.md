@@ -1,33 +1,21 @@
 # Filesystem Provider
 
-The filesystem provider watches a configuration file on disk and sends updates to proxies whenever that file changes.
+The filesystem provider watches a [configuration file](../deployment/configuration.md)
+and applies its endpoints and filter chain every time the file changes.
 
-For example:
 ```sh
-quilkin --provider.fs.path quilkin.yaml
+quilkin --service.udp --provider.fs --provider.fs.path quilkin.yaml
 ```
 
-You can find the configuration file schema in [Configuration File][configuration].
+`--provider.fs.path` defaults to `/etc/quilkin/config.yaml`.
 
-Example:
+Use this provider when the configuration changes at runtime. The file given
+with `-c/--config` is read only once, at startup.
 
-```rust
-# let yaml = "
-version: v1alpha1
-filters:
-  - name: quilkin.filters.debug.v1alpha1.Debug
-    config:
-      id: hello
-clusters:
-  - endpoints:
-     - address: 123.0.0.1:29
-       metadata:
-         'quilkin.dev':
-           tokens:
-             - 'MXg3aWp5Ng=='
-# ";
-# let config = quilkin::config::Config::from_reader(yaml.as_bytes()).unwrap();
-# assert_eq!(config.filters.load().len(), 1);
+## Static provider
+
+For endpoints that never change, list them on the command line instead:
+
+```sh
+quilkin --service.udp --provider.static.endpoints 10.0.0.1:7777,10.0.0.2:7777
 ```
-
-[configuration]: ../../../services/proxy/configuration.md

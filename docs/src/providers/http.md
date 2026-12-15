@@ -1,86 +1,53 @@
 # HTTP Provider
 
-The HTTP provider exposes a REST API that allows game server endpoints and the active
-[filter chain][filters] to be managed over plain HTTP. It is useful when you want to
-drive Quilkin's configuration from an external system — such as a matchmaker, a fleet
-manager, or a test harness — without deploying Kubernetes or a shared database.
-
-By default the server listens on port `9000`:
+The HTTP provider serves a REST API to manage endpoints and the
+[filter chain](../filters.md) at runtime, for example from a matchmaker or a
+test harness.
 
 ```sh
-quilkin --provider.http
+quilkin --service.udp --provider.http
 ```
 
-A custom address can be specified with `--provider.http.address`:
+It listens on `[::]:9000` by default. Set another address with
+`--provider.http.address`.
+
+Changes apply immediately and are not saved. After a restart the configuration
+is empty.
+
+## Endpoints
+
+| Method   | Path                   | Body             | Description                                  |
+|----------|------------------------|------------------|----------------------------------------------|
+| `GET`    | `/endpoints`           |                  | List all endpoints                           |
+| `POST`   | `/endpoints`           | endpoint         | Add an endpoint, or replace one with the same address |
+| `POST`   | `/endpoints/bulk`      | array of endpoints | Add or replace several endpoints           |
+| `PUT`    | `/endpoints`           | array of endpoints | Replace all endpoints                      |
+| `DELETE` | `/endpoints`           |                  | Remove all endpoints                         |
+| `DELETE` | `/endpoints/{address}` |                  | Remove the endpoint at `{address}`           |
+
+An endpoint is a JSON object with an `address` and optional `metadata`. See
+[Endpoints](../services/udp.md#endpoints) for the `tokens` field.
 
 ```sh
-quilkin --provider.http --provider.http.address 0.0.0.0:9000
+curl -X POST http://localhost:9000/endpoints \
+  -H 'Content-Type: application/json' \
+  -d '{"address":"203.0.113.1:7777","metadata":{"quilkin.dev":{"tokens":["MXg3aWp5Ng=="]}}}'
 ```
 
-## Endpoints API
+## Filter chain
 
-Quilkin routes incoming UDP packets to one or more [endpoints][endpoints]. The HTTP
-provider lets you add, replace, and remove endpoints at runtime.
+| Method   | Path           | Body              | Description                |
+|----------|----------------|-------------------|----------------------------|
+| `GET`    | `/filterchain` |                   | Get the filter chain       |
+| `PUT`    | `/filterchain` | array of filters  | Replace the filter chain   |
+| `DELETE` | `/filterchain` |                   | Set an empty filter chain  |
 
-| Method   | Path                   | Description                                     |
-|----------|------------------------|-------------------------------------------------|
-| `GET`    | `/endpoints`           | List all current endpoints                      |
-| `POST`   | `/endpoints`           | Upsert an endpoint (add or replace by address)  |
-| `DELETE` | `/endpoints`           | Remove all endpoints                            |
-| `DELETE` | `/endpoints/{address}` | Remove the endpoint at `{address}`              |
-
-Endpoints are represented as JSON objects with an `address` field and an optional
-`metadata` field containing [access tokens][tokens]:
-
-```json
-{
-  "address": "203.0.113.1:7777",
-  "metadata": {
-    "quilkin.dev": {
-      "tokens": ["MXg3aWp5Ng=="]
-    }
-  }
-}
-```
-
-`POST /endpoints` performs an **upsert**: if an endpoint with the same address already
-exists its metadata is replaced; otherwise a new endpoint is added.
-
-To remove a single endpoint, include its address in the path:
-
-```sh
-curl -X DELETE http://localhost:9000/endpoints/203.0.113.1:7777
-```
-
-## Filter Chain API
-
-The filter chain determines how packets are processed before they are forwarded to an
-endpoint. See [Filters][filters] for the full list of available filters and their
-configuration options.
-
-| Method   | Path           | Description                       |
-|----------|----------------|-----------------------------------|
-| `GET`    | `/filterchain` | Get the current filter chain      |
-| `PUT`    | `/filterchain` | Replace the filter chain          |
-| `DELETE` | `/filterchain` | Reset the filter chain to empty   |
-
-The filter chain is expressed in the same JSON/YAML format used by the
-[configuration file][configuration]:
+Filters use the same format as the `filters` list of the
+[configuration file](../deployment/configuration.md):
 
 ```sh
 curl -X PUT http://localhost:9000/filterchain \
   -H 'Content-Type: application/json' \
-  -d '[{"name":"quilkin.filters.debug.v1alpha1.Debug","config":{"id":"http-provider"}}]'
+  -d '[{"name":"quilkin.filters.capture.v1alpha1.Capture","config":{"suffix":{"size":3,"remove":true}}},
+       {"name":"quilkin.filters.token_router.v1alpha1.TokenRouter"}]'
 ```
-
-`DELETE /filterchain` resets the chain to empty — packets are forwarded without
-any processing.
-
-> Changes made through the HTTP provider are applied immediately and affect all
-> in-flight configuration readers. They are not persisted to disk; if Quilkin
-> restarts the provider starts with an empty configuration again.
-
-[endpoints]: ../services/udp.md#endpoints
-[tokens]: ../services/udp.md#specialist-endpoint-metadata
-[filters]: ../filters.md
-[configuration]: ../deployment/configuration.md

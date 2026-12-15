@@ -1,99 +1,54 @@
 # Configuration File
 
-While much of Quilkin's proxy configuration can be configured via its
-[command line interface](../proxy.md), if you have a larger or more complex configuration
-it might be useful to use a configuration file instead.
+A configuration file sets the endpoints and the filter chain in YAML. Settings
+for services and providers are command line flags, see `quilkin --help`.
 
-The following is the schema and reference for Quilkin's proxy configuration
-file. See the [examples] folder for example configuration files.
+Quilkin reads the file given with `-c/--config` (or `QUILKIN_CONFIG`), which
+defaults to `quilkin.yaml` in the working directory. If that file does not
+exist, it reads `/etc/quilkin/quilkin.yaml`. If neither exists, Quilkin starts
+without a file.
 
-By default, Quilkin will look for a configuration file named `quilkin.yaml` in
-its current running directory first, then if not present, in
-`/etc/quilkin/quilkin.yaml` on UNIX systems. This can be overridden with the
-`-c/--config` command-line argument, or the `QUILKIN_FILENAME`
-environment variable.
+The file is read once, at startup. To apply changes while Quilkin runs, use the
+[filesystem provider](../providers/filesystem.md).
 
-## Static Configuration
-
-Example of a full configuration for `quilkin proxy` that utlisies a static
-endpoint configuration to specify two endpoints with `token` metadata attached to each:
+## Example
 
 ```yaml
-{{#include ../../examples/proxy.yaml:17:100}}
+version: v1alpha1
+id: my-proxy
+filters:
+  - name: quilkin.filters.capture.v1alpha1.Capture
+    config:
+      suffix:
+        size: 3
+        remove: true
+  - name: quilkin.filters.token_router.v1alpha1.TokenRouter
+clusters:
+  - endpoints:
+    - address: 127.0.0.1:26000
+      metadata:
+        quilkin.dev:
+          tokens:
+            - YWJj # base64 for abc
+    - address: 127.0.0.1:26001
+      metadata:
+        quilkin.dev:
+          tokens:
+            - eHl6 # base64 for xyz
 ```
 
-This is a great use of a static configuration file, as we only get a singular `--to` endpoint address via the
-command line arguments.
+## Fields
 
-We can also configure [Filters](./filters.md) via the configuration file. See that section for documentation.
+Unknown fields are an error.
 
-## Dynamic Configuration
+| Field       | Description |
+|-------------|-------------|
+| `version`   | Always `v1alpha1`. |
+| `id`        | Identifier of this instance. Overrides `--service.id`, which defaults to the hostname. |
+| `filters`   | The [filter chain](../filters.md): a list of `name` and optional `config`. |
+| `clusters`  | A list of clusters. Each has an `endpoints` list. |
+| `icao_code` | The ICAO code of this instance's location, see [QCMP](../services/qcmp.md#datacenter-latency-phoenix). |
+| `qcmp_port` | The QCMP port to advertise for this instance. |
 
-If you need to dynamically change either Filters and/or Endpoints at runtime, see the [Control Plane](../xds.md)
-documentation on the configuration API surface, and built in dynamic management providers.
-
-## Json Schema
-
-The full [JSON Schema](https://json-schema.org/) for the YAML configuration file.
-
-```yaml
-type: object
-properties:
-  version:
-    type: string
-    description: |
-      The configuration file version to use.
-    enum:
-      - v1alpha1
-  id:
-      type: string
-      description: |
-          An identifier for the proxy instance.
-      default: On linux, the machine hostname is used as default. On all other platforms a UUID is generated for the proxy.
-  port:
-      type: integer
-      description: |
-          The listening port. In "proxy" mode, the port for traffic to be sent to. In "manage" mode, the port to connect to the xDS API.
-      default: 7000
-  maxmind_db:
-    type: string
-    description: |
-      The remote URL or local file path to retrieve the Maxmind database (requires licence).
-  filters:
-    type: array
-    description: |
-      A filter chain.
-    items:
-      '$ref': {} # Refer to the Filter documentation for a filter configuration schema.
-  clusters:
-    type: array
-    description: |
-      grouping of endpoints, per cluster.
-    items:
-      type: object
-      properties:
-        endpoints:
-          type: array
-          description: |
-            A list of upstream endpoints to forward packets to.
-          items:
-            type: object
-            description: |
-              An upstream endpoint
-            properties:
-              address:
-                type: string
-                description: |
-                  Socket address of the endpoint. This must be of the ´IP:Port` form e.g `192.168.1.1:7001`
-                metadata:
-                  type: object
-                  description: |
-                    Arbitrary key value pairs that is associated with the endpoint.
-                    These are visible to Filters when processing packets and can be used to provide more context about endpoints (e.g whether or not to route a packet to an endpoint).
-                    Keys must be of type string otherwise the configuration is rejected.
-            required:
-              - address
-```
-
-[examples]: https://github.com/EmbarkStudios/quilkin/blob/{{GITHUB_REF_NAME}}/examples
-
+Each endpoint has an `address` (`IP:port` or `hostname:port`) and optional
+`metadata`, see [Endpoints](../services/udp.md#endpoints).
