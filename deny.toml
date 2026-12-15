@@ -24,7 +24,9 @@ all-features = true
 
 [advisories]
 unmaintained = 'workspace'
-yanked = 'deny'
+# A crate can be yanked after it is locked, so `deny` fails PRs that did not
+# cause the yank. The scheduled `Dependencies` workflow updates yanked crates.
+yanked = 'warn'
 ignore = []
 
 [bans]

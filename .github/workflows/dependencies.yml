@@ -1,0 +1,80 @@
+name: Dependencies
+
+# Crates can be yanked, and advisories published, after they are locked in
+# `Cargo.lock`. CI only runs cargo-deny when the dependency graph changes, and
+# `deny.toml` only warns on yanked crates, so neither fails unrelated PRs. This
+# workflow finds them on a schedule instead.
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: dependencies
+  cancel-in-progress: false
+
+jobs:
+  yanked:
+    name: Update yanked crates
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+
+      # Unlocking a yanked crate makes cargo pick the newest compatible version
+      # that is not yanked. That is a downgrade if the yanked version is the
+      # newest release.
+      - name: Update yanked crates
+        id: update
+        run: |
+          # cargo-deny writes JSON diagnostics to stderr. Its exit code is
+          # ignored here: the `advisories` job reports failures.
+          cargo deny --format json check advisories 2> "$RUNNER_TEMP/deny.json" || true
+          jq -r 'select(.type == "diagnostic" and .fields.code == "yanked")
+                 | .fields.graphs[0].Krate | "\(.name)@\(.version)"' \
+            "$RUNNER_TEMP/deny.json" | sort -u > "$RUNNER_TEMP/yanked.txt"
+
+          if [[ ! -s $RUNNER_TEMP/yanked.txt ]]; then
+            echo "::notice::No yanked crates"
+            exit 0
+          fi
+
+          while read -r spec; do
+            cargo update -p "$spec"
+          done < "$RUNNER_TEMP/yanked.txt"
+
+          {
+            echo 'crates<<EOF'
+            sed 's/^/- `/; s/$/`/' "$RUNNER_TEMP/yanked.txt"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+      # Updates the open PR rather than opening a duplicate.
+      - uses: peter-evans/create-pull-request@v8
+        if: steps.update.outputs.crates != ''
+        with:
+          branch: deps/yanked
+          base: main
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
+          commit-message: 'chore(deps): update yanked crates'
+          title: 'chore(deps): update yanked crates'
+          body: |
+            These locked versions were yanked from crates.io:
+
+            ${{ steps.update.outputs.crates }}
+
+  advisories:
+    name: Check advisories
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories
