@@ -1,7 +1,7 @@
 //! Verifies `BufferingSubStream` drains already-queued events without waiting
 //! on its flush timer.
 
-use quilkin_corrosion::pubsub::{BufferingSubStream, ChangeId, QueryEvent, Subscription};
+use quilkin_corrosion::pubsub::{BufferingSubStream, ChangeId, QueryEvent};
 use tokio_stream::StreamExt as _;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -31,15 +31,9 @@ async fn drains_burst_quickly() {
     }
     drop(tx);
 
-    let sub = Subscription {
-        id: uuid::Uuid::nil(),
-        query_hash: String::new(),
-        rx,
-    };
-
     // The defaults used by the real server: max_buffer ~1480 bytes, max_time 10ms
-    let mut bs = BufferingSubStream::new(
-        sub,
+    let mut bs = BufferingSubStream::from_receiver(
+        rx,
         quilkin_corrosion::pubsub::max_buffer(),
         quilkin_corrosion::pubsub::max_time(),
     );

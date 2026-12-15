@@ -347,7 +347,7 @@ qt::trace_test!(
         .await
         .unwrap();
 
-    let mut rx = sub.rx;
+    let mut rx = sub;
 
     let mut cur_cid = 0;
 
@@ -476,9 +476,12 @@ async fn multiple_subs() {
 
     let pool = TestSubsDb::new(corrosion::schema::SCHEMA, "multiple_subs").await;
     let ctx = pool.pubsub_ctx();
-    let mut cur_cid = 0;
+    let mut previous_matcher = None;
 
     for _ in 0..2 {
+        // The previous iteration's subscriptions were dropped, so this is a new matcher
+        let mut cur_cid = 0;
+
         let original = ctx
             .subscribe(pubsub::SubParamsv1 {
                 query: corro_api_types::Statement::Simple(pubsub::SERVER_QUERY.to_owned()),
@@ -492,7 +495,13 @@ async fn multiple_subs() {
             .await
             .unwrap();
 
-        let mut orx = original.rx;
+        assert_ne!(
+            previous_matcher.replace(original.id),
+            Some(original.id),
+            "the matcher outlived its subscriptions"
+        );
+
+        let mut orx = original;
 
         let mut multi_subs = {
             let mut ms = Vec::with_capacity(10);
@@ -511,8 +520,8 @@ async fn multiple_subs() {
                     .await
                     .unwrap();
 
-                assert_eq!(original.query_hash, ns.query_hash);
-                ms.push(ns.rx);
+                assert_eq!(orx.id, ns.id);
+                ms.push(ns);
             }
 
             ms
@@ -668,15 +677,8 @@ async fn buffers() {
 
     let (tx, rx) = tokio::sync::mpsc::channel(100);
 
-    let mut bss = pubsub::BufferingSubStream::new(
-        pubsub::Subscription {
-            id: uuid::Uuid::nil(),
-            query_hash: String::new(),
-            rx,
-        },
-        1024,
-        std::time::Duration::from_millis(20),
-    );
+    let mut bss =
+        pubsub::BufferingSubStream::from_receiver(rx, 1024, std::time::Duration::from_millis(20));
 
     let mut b = codec::PrefixedBuf::new();
 

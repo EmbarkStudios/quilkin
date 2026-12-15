@@ -5,6 +5,12 @@ use std::sync::Arc;
 
 pub use prettytable::Cell;
 
+/// The metrics registry of every [`TestSubsDb`].
+pub fn metrics_registry() -> &'static prometheus::Registry {
+    static REGISTRY: std::sync::OnceLock<prometheus::Registry> = std::sync::OnceLock::new();
+    REGISTRY.get_or_init(prometheus::Registry::new)
+}
+
 pub struct TestSubsDb {
     #[allow(dead_code)]
     temp: tempfile::TempDir,
@@ -19,6 +25,8 @@ pub struct TestSubsDb {
     db_version: usize,
     pub trip: corrosion::pubsub::Trip,
     pub btx: BroadcastingTransactor,
+    /// The only context for `subs`.
+    pubsub_ctx: pubsub::PubsubContext,
 }
 
 impl TestSubsDb {
@@ -46,6 +54,17 @@ impl TestSubsDb {
             None,
         );
 
+        let trip = corrosion::pubsub::Trip::new();
+        let pubsub_ctx = pubsub::PubsubContext::new(
+            subs.clone(),
+            sub_path.clone(),
+            db.pool.clone(),
+            db.schema.clone(),
+            trip.tripwire(),
+            pubsub::SubscriptionMetrics::new(metrics_registry()),
+        )
+        .expect("failed to create pubsub context");
+
         Self {
             temp,
             sub_path,
@@ -58,20 +77,14 @@ impl TestSubsDb {
             matcher_conns: Default::default(),
             db_version: 0,
             btx,
-            trip: corrosion::pubsub::Trip::new(),
+            trip,
+            pubsub_ctx,
         }
     }
 
     #[inline]
     pub fn pubsub_ctx(&self) -> pubsub::PubsubContext {
-        pubsub::PubsubContext {
-            pool: self.pool.clone(),
-            schema: self.schema.clone(),
-            subs: self.subs.clone(),
-            cache: Default::default(),
-            tripwire: self.trip.tripwire(),
-            path: self.sub_path.clone(),
-        }
+        self.pubsub_ctx.clone()
     }
 
     #[inline]
@@ -314,7 +327,7 @@ pub fn query_to_string(
 }
 
 pub async fn assert_sub_event_eq<T>(
-    rx: &mut tokio::sync::mpsc::Receiver<pubsub::SubscriptionEvent>,
+    rx: &mut pubsub::Subscription,
     expected: &pubsub::TypedQueryEvent<T>,
 ) -> Option<T>
 where

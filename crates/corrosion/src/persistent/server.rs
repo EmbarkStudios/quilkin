@@ -572,12 +572,6 @@ mod v1_impl {
                 let res = io_loop().await;
                 tracing::debug!(result = ?res, "subscription stream ended");
 
-                // For now we don't care about restoring subscriptions and just always do state of the world on initial
-                // connection for simplicity
-                if !subs.remove(&sub_id).await {
-                    tracing::debug!(%peer, %sub_id, "subscription already removed on termination");
-                }
-
                 res
             }
             Err(err) => {
