@@ -599,12 +599,8 @@ async fn applies_changes() {
         db.pool.clone(),
         db.schema.clone(),
         trip,
-        ::corrosion::types::pubsub::MatcherLoopConfig {
-            changes_threshold: 0,
-            ..Default::default()
-        },
+        pubsub::SubscriptionMetrics::new(quilkin::metrics::registry()),
     )
-    .await
     .unwrap();
 
     let sub = ctx

@@ -432,3 +432,132 @@ async fn test_quic_stream() {
 
     assert_eq!(expected, actual);
 }
+
+/// A subscriber leaving does not end other subscriptions to the same query.
+/// The matcher is removed with the last subscriber.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn subscriber_leaving_keeps_shared_subscription() {
+    use corrosion::{
+        api::{TypedQueryEvent as tqe, sqlite::ChangeType},
+        db::read::{self, FromSqlValue},
+    };
+
+    let db = ct::TestSubsDb::new(corrosion::schema::SCHEMA, "shared_subscription").await;
+
+    let ip = InstaPrinter {
+        db: db.pool.clone(),
+        btx: db.btx.clone(),
+    };
+
+    static REG: std::sync::OnceLock<prometheus::Registry> = std::sync::OnceLock::new();
+    let reg = REG.get_or_init(prometheus::Registry::new);
+    let metrics = || corrosion::persistent::Metrics::new(reg);
+
+    let server = server::Server::new_unencrypted(
+        (std::net::Ipv6Addr::LOCALHOST, 0).into(),
+        ip,
+        db.pubsub_ctx(),
+        metrics(),
+        None,
+    )
+    .unwrap();
+
+    // One connection per subscriber
+    let subscribe = async || {
+        let client = client::Client::connect_insecure(server.local_addr(), metrics())
+            .await
+            .unwrap();
+
+        let (subscriber, mut sub) = client::SubscriptionClient::connect(
+            client,
+            pubsub::SubParamsv1::new(pubsub::SERVER_QUERY),
+            None,
+        )
+        .await
+        .unwrap();
+
+        'initial: loop {
+            let events = tokio::time::timeout(Duration::from_secs(10), sub.rx.recv())
+                .await
+                .expect("timed out waiting for initial state")
+                .expect("subscription ended before the initial state");
+
+            for event in events {
+                if matches!(
+                    event.unwrap(),
+                    corrosion::api::QueryEvent::EndOfQuery { .. }
+                ) {
+                    break 'initial;
+                }
+            }
+        }
+
+        (subscriber, sub)
+    };
+
+    let (leaving, leaving_sub) = subscribe().await;
+    let (staying, mut staying_sub) = subscribe().await;
+    assert_eq!(
+        leaving_sub.id, staying_sub.id,
+        "the matcher should be shared"
+    );
+
+    let sub_dir = db.sub_path.join(staying_sub.id.simple().to_string());
+
+    // Returns after the server has closed the stream
+    leaving.shutdown(ErrorCode::Ok).await;
+
+    let mutator = client::MutationClient::connect(
+        client::Client::connect_insecure(server.local_addr(), metrics())
+            .await
+            .unwrap(),
+        2001,
+        IcaoCode::new_testing([b'Y'; 4]),
+        quilkin_types::Capabilities::GAMESERVERS,
+    )
+    .await
+    .unwrap();
+
+    let endpoint = Endpoint {
+        address: std::net::Ipv4Addr::new(1, 2, 3, 4).into(),
+        port: 2002,
+    };
+
+    mutator
+        .transactions(&[p::ServerChange::Upsert(vec![p::ServerUpsert {
+            endpoint: endpoint.clone(),
+            icao: IcaoCode::new_testing([b'Y'; 4]),
+            token: [20; 2].into(),
+        }])])
+        .await
+        .unwrap();
+
+    'insert: loop {
+        let events = tokio::time::timeout(Duration::from_secs(10), staying_sub.rx.recv())
+            .await
+            .expect("timed out waiting for the insert")
+            .expect("subscription ended after another subscriber left");
+
+        for event in events {
+            if let tqe::Change(ChangeType::Insert, _, row, _) = event.unwrap()
+                && read::ServerRow::from_sql(&row).unwrap().endpoint == endpoint
+            {
+                break 'insert;
+            }
+        }
+    }
+
+    assert!(sub_dir.exists(), "the matcher was removed while in use");
+
+    staying.shutdown(ErrorCode::Ok).await;
+
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while sub_dir.exists() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the matcher was not removed after the last subscriber left");
+
+    mutator.shutdown().await;
+}

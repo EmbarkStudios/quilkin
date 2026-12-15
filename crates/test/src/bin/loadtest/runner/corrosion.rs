@@ -8,7 +8,7 @@ use corrosion::{
         proto::v1::{ServerChange, ServerUpsert},
         server::Server,
     },
-    pubsub::{PubsubContext, Trip},
+    pubsub::{PubsubContext, SubscriptionMetrics, Trip},
     schema::SCHEMA,
 };
 use quilkin_types::{AddressKind, Endpoint, IcaoCode};
@@ -101,14 +101,14 @@ impl CorrosionHandle {
         );
 
         let trip = Trip::new();
-        let pubsub_ctx = PubsubContext {
-            schema: db.schema,
+        let pubsub_ctx = PubsubContext::new(
             subs,
-            pool: db.pool,
-            cache: Default::default(),
-            path: sub_path,
-            tripwire: trip.tripwire(),
-        };
+            sub_path,
+            db.pool,
+            db.schema,
+            trip.tripwire(),
+            SubscriptionMetrics::new(quilkin::metrics::registry()),
+        )?;
 
         let metrics = Metrics::new(quilkin::metrics::registry());
         let server = Server::new_unencrypted(

@@ -1722,9 +1722,8 @@ impl Service {
             db.pool,
             db.schema,
             trip.tripwire(),
-            types::pubsub::MatcherLoopConfig::default(),
-        )
-        .await?;
+            corrosion::pubsub::SubscriptionMetrics::new(crate::metrics::registry()),
+        )?;
 
         // Spin up a UDP socket to receive state mutations from agents and send
         // events to proxy subscribers

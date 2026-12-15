@@ -6,12 +6,7 @@ use crate::{codec::PrefixedBuf, db::SplitPoolReadExt};
 use bytes::Bytes;
 use camino::Utf8PathBuf as PathBuf;
 use corro_api_types::{QueryEventMeta, Statement};
-use corro_types::{
-    agent::SplitPool,
-    pubsub::{MatcherCreated, MatcherLoopConfig},
-    schema::Schema,
-    updates::Handle,
-};
+use corro_types::{agent::SplitPool, pubsub::MatcherLoopConfig, schema::Schema, updates::Handle};
 pub use corro_types::{
     api::{ChangeId, QueryEvent, TypedQueryEvent, sqlite::ChangeType},
     pubsub::{MatchCandidates, MatcherError, MatcherHandle, SubsManager},
@@ -26,6 +21,11 @@ use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, debug, info, warn};
 use tripwire::Tripwire;
 use uuid::Uuid;
+
+mod registry;
+
+use registry::StreamEnd;
+pub use registry::SubscriptionMetrics;
 
 #[derive(Clone)]
 pub struct SubscriptionEvent {
@@ -311,27 +311,33 @@ async fn forward_sub_to_sender(
     mut sub_rx: broadcast::Receiver<SubscriptionEvent>,
     tx: mpsc::Sender<SubscriptionEvent>,
     skip_rows: bool,
-) {
+) -> StreamEnd {
     info!(sub_id = %handle.id(), "forwarding subscription events to a sender");
 
     loop {
+        // Biased so a closed subscriber takes precedence as the end reason
         let eve = tokio::select! {
+            biased;
+            _ = tx.closed() => {
+                debug!(sub_id = %handle.id(), "subscriber closed, stopping forwarding");
+                return StreamEnd::SubscriberLeft;
+            },
+            _ = handle.cancelled() => {
+                info!(sub_id = %handle.id(), "subscription cancelled, aborting forwarding bytes to subscriber");
+                return StreamEnd::MatcherStopped;
+            },
             res = sub_rx.recv() => {
                 match res {
                     Ok(eve) => eve,
                     Err(broadcast::error::RecvError::Lagged(skipped)) => {
                         warn!(sub_id = %handle.id(), skipped, "subscription skipped events");
-                        return;
+                        return StreamEnd::Lagged;
                     },
                     Err(broadcast::error::RecvError::Closed) => {
                         info!(sub_id = %handle.id(), "events sender closed");
-                        return;
+                        return StreamEnd::MatcherStopped;
                     },
                 }
-            },
-            _ = handle.cancelled() => {
-                info!(sub_id = %handle.id(), "subscription cancelled, aborting forwarding bytes to subscriber");
-                return;
             },
         };
 
@@ -345,19 +351,48 @@ async fn forward_sub_to_sender(
         }
         if let Err(e) = tx.send(eve).await {
             tracing::debug!(sub_id = %handle.id(), "could not send subscription event to channel: {e}");
-            return;
+            return StreamEnd::SubscriberLeft;
         }
     }
 }
 
-/// Given a new subscriber to an existing matcher, attempts to catch up the
-/// subscriber to the current state of the database
-pub async fn catch_up_sub(
+/// A send failure means the subscriber closed.
+fn catch_up_end(error: &CatchUpError) -> StreamEnd {
+    if matches!(error, CatchUpError::Send(_)) {
+        StreamEnd::SubscriberLeft
+    } else {
+        StreamEnd::CatchUpFailed
+    }
+}
+
+/// Catches a subscriber up to an existing matcher, then forwards its events.
+async fn catch_up_sub(
+    matcher: MatcherHandle,
+    params: SubParamsv1,
+    sub_rx: broadcast::Receiver<SubscriptionEvent>,
+    evt_tx: mpsc::Sender<SubscriptionEvent>,
+) -> StreamEnd {
+    use futures::FutureExt as _;
+
+    let subscriber = evt_tx.clone();
+    let handle = matcher.clone();
+
+    match catch_up_and_forward(matcher, params, sub_rx, evt_tx).await {
+        // A closed subscriber or stopped matcher also fails the catch up
+        StreamEnd::CatchUpFailed if subscriber.is_closed() => StreamEnd::SubscriberLeft,
+        StreamEnd::CatchUpFailed if handle.cancelled().now_or_never().is_some() => {
+            StreamEnd::MatcherStopped
+        }
+        end => end,
+    }
+}
+
+async fn catch_up_and_forward(
     matcher: MatcherHandle,
     params: SubParamsv1,
     mut sub_rx: broadcast::Receiver<SubscriptionEvent>,
     evt_tx: mpsc::Sender<SubscriptionEvent>,
-) {
+) -> StreamEnd {
     tracing::debug!(?params, "catching up sub");
 
     let mut buf = PrefixedBuf::new();
@@ -401,7 +436,7 @@ pub async fn catch_up_sub(
                         Ok(conn) => conn,
                         Err(e) => {
                             drop(evt_tx.send(error_to_sub_event(&mut buf, e)).await);
-                            return;
+                            return StreamEnd::CatchUpFailed;
                         }
                     };
                     block_in_place(|| matcher.max_change_id(&conn)).map_err(CatchUpError::from)
@@ -415,10 +450,11 @@ pub async fn catch_up_sub(
         match res {
             Ok(change_id) => change_id,
             Err(e) => {
-                if !matches!(e, CatchUpError::Send(_)) {
+                let end = catch_up_end(&e);
+                if end == StreamEnd::CatchUpFailed {
                     drop(evt_tx.send(error_to_sub_event(&mut buf, e)).await);
                 }
-                return;
+                return end;
             }
         }
     };
@@ -450,7 +486,7 @@ pub async fn catch_up_sub(
                     .send(error_to_sub_event(&mut buf, "exceeded events buffer"))
                     .await,
             );
-            return;
+            return StreamEnd::CatchUpFailed;
         }
     };
 
@@ -468,10 +504,11 @@ pub async fn catch_up_sub(
                 match res {
                     Ok(new_last_change_id) => last_change_id = new_last_change_id,
                     Err(e) => {
-                        if !matches!(e, CatchUpError::Send(_)) {
+                        let end = catch_up_end(&e);
+                        if end == StreamEnd::CatchUpFailed {
                             drop(evt_tx.send(error_to_sub_event(&mut buf, e)).await);
                         }
-                        return;
+                        return end;
                     }
                 }
             } else {
@@ -490,7 +527,7 @@ pub async fn catch_up_sub(
                     ))
                     .await,
             );
-            return;
+            return StreamEnd::CatchUpFailed;
         }
     }
 
@@ -512,7 +549,7 @@ pub async fn catch_up_sub(
                 .await
             {
                 warn!("could not send buffered events to subscriber, receiver must be gone!");
-                return;
+                return StreamEnd::SubscriberLeft;
             }
 
             last_change_id = change_id;
@@ -539,7 +576,7 @@ pub async fn catch_up_sub(
             .await
         {
             warn!(sub_id = %matcher.id(), "could not send buffered events to subscriber, receiver must be gone!");
-            return;
+            return StreamEnd::SubscriberLeft;
         }
 
         last_change_id = change_id;
@@ -549,176 +586,41 @@ pub async fn catch_up_sub(
         Ok(Ok(sub_rx)) => sub_rx,
         Ok(Err(e)) => {
             drop(evt_tx.send(error_to_sub_event(&mut buf, e)).await);
-            return;
+            return StreamEnd::CatchUpFailed;
         }
         Err(e) => {
             drop(evt_tx.send(error_to_sub_event(&mut buf, e)).await);
-            return;
+            return StreamEnd::CatchUpFailed;
         }
     };
 
-    forward_sub_to_sender(matcher, sub_rx, evt_tx, params.skip_rows).await;
+    // The initial state was sent by the catch up, skip the matcher's copy
+    forward_sub_to_sender(matcher, sub_rx, evt_tx, true).await
 }
 
-const MAX_UNSUB_TIME: Duration = Duration::from_secs(10 * 60);
-// this should be a fraction of the `MAX_UNSUB_TIME`
-const RECEIVERS_CHECK_INTERVAL: Duration = Duration::from_secs(60);
-
-/// Forwards a matcher mpsc channel a broadcast channel in the case of multiple subscriptions to the same query
-pub async fn process_sub_channel(
-    subs: SubsManager,
-    id: Uuid,
+/// Broadcasts a matcher's events until it stops, then retires it.
+async fn process_sub_channel(
+    registry: registry::MatcherRegistry,
+    handle: MatcherHandle,
     tx: broadcast::Sender<SubscriptionEvent>,
     mut evt_rx: mpsc::Receiver<QueryEvent>,
 ) {
     let mut buf = PrefixedBuf::new();
 
-    let mut deadline = if tx.receiver_count() == 0 {
-        Some(Box::pin(tokio::time::sleep(MAX_UNSUB_TIME)))
-    } else {
-        None
-    };
-
-    // even if there are no more subscribers
-    // useful for queries that don't change often so we can cleanup...
-    let mut subs_check = tokio::time::interval(RECEIVERS_CHECK_INTERVAL);
-
-    loop {
-        let deadline_check = async {
-            if let Some(sleep) = deadline.as_mut() {
-                sleep.await;
-            } else {
-                std::future::pending::<()>().await;
-            }
-        };
-
-        let query_evt = tokio::select! {
-            biased;
-            query_evt = evt_rx.recv() => {
-                let Some(evt) = query_evt else { break; };
-                evt
-            }
-            _ = deadline_check => {
-                if tx.receiver_count() == 0 {
-                    info!(sub_id = %id, "All listeners for subscription are gone and didn't come back within {MAX_UNSUB_TIME:?}");
-                    break;
-                }
-
-                // reset the deadline if there are receivers!
-                deadline = None;
-                continue;
-            },
-            _ = subs_check.tick() => {
-                if tx.receiver_count() == 0 {
-                    if deadline.is_none() {
-                        deadline = Some(Box::pin(tokio::time::sleep(MAX_UNSUB_TIME)));
-                    }
-                } else {
-                    deadline = None;
-                };
-                continue;
-            }
-        };
-
-        let is_still_active = match query_to_sub_event(&mut buf, query_evt) {
-            Ok(b) => tx.send(b).is_ok(),
+    while let Some(query_evt) = evt_rx.recv().await {
+        match query_to_sub_event(&mut buf, query_evt) {
+            // No receivers is not an error, subscribers may be catching up
+            Ok(b) => drop(tx.send(b)),
             Err(e) => {
                 drop(tx.send(error_to_sub_event(&mut buf, e)));
                 break;
             }
-        };
-
-        if is_still_active {
-            deadline = None;
-        } else {
-            debug!(sub_id = %id, "no active listeners to receive subscription event");
-            if deadline.is_none() {
-                deadline = Some(Box::pin(tokio::time::sleep(MAX_UNSUB_TIME)));
-            }
         }
     }
 
-    warn!("subscription query channel done");
-
-    // remove and get handle from the agent's "matchers"
-    if let Some(handle) = subs.remove(&id) {
-        info!("Removed subscription from process_sub_channel");
-        // clean up the subscription
-        handle.cleanup().await;
-    } else {
-        warn!("subscription handle was already gone. odd!");
-    }
+    debug!(sub_id = %handle.id(), "subscription query channel done");
+    registry.retire(&handle);
 }
-
-/// Upserts a subscription
-///
-/// If this is a subscription to a new query, a task is created for funneling
-/// mpsc events though a broadcaster in case new subscribers are made for the same
-/// query
-///
-/// If it's a subscription to an existing query that is cached, it will be added
-/// to the broadcaster and caught up to events that have already occurred
-pub async fn upsert_sub(
-    handle: MatcherHandle,
-    maybe_created: Option<MatcherCreated>,
-    subs: &SubsManager,
-    bcast_write: &mut MatcherCache,
-    params: SubParamsv1,
-    tx: mpsc::Sender<SubscriptionEvent>,
-) -> Result<Uuid, MatcherUpsertError> {
-    if let Some(created) = maybe_created {
-        if params.from.is_some() {
-            handle.cleanup().await;
-            subs.remove(&handle.id());
-            return Err(MatcherUpsertError::SubFromWithoutMatcher);
-        }
-
-        let (sub_tx, sub_rx) = broadcast::channel(MAX_EVENTS_BUFFER_SIZE);
-
-        tokio::spawn(
-            forward_sub_to_sender(handle.clone(), sub_rx, tx, params.skip_rows)
-                .instrument(tracing::info_span!("forward", sub_id = %handle.id())),
-        );
-
-        bcast_write.insert(handle.id(), sub_tx.clone());
-
-        tokio::spawn(
-            process_sub_channel(subs.clone(), handle.id(), sub_tx, created.evt_rx)
-                .instrument(tracing::info_span!("process", sub_id = %handle.id())),
-        );
-
-        Ok(handle.id())
-    } else {
-        let id = handle.id();
-        let sub_tx = bcast_write
-            .get(id)
-            .ok_or(MatcherUpsertError::MissingBroadcaster)?;
-
-        let span = tracing::info_span!("catchup", sub_id = %handle.id());
-        tokio::spawn(catch_up_sub(handle, params, sub_tx, tx).instrument(span));
-
-        Ok(id)
-    }
-}
-
-pub type MatcherCacheInner = std::collections::HashMap<Uuid, broadcast::Sender<SubscriptionEvent>>;
-
-#[derive(Default)]
-pub struct MatcherCache(MatcherCacheInner);
-
-impl MatcherCache {
-    #[inline]
-    pub fn insert(&mut self, id: Uuid, tx: broadcast::Sender<SubscriptionEvent>) {
-        self.0.insert(id, tx);
-    }
-
-    #[inline]
-    pub fn get(&self, id: Uuid) -> Option<broadcast::Receiver<SubscriptionEvent>> {
-        self.0.get(&id).map(|tx| tx.subscribe())
-    }
-}
-
-pub type SharedMatcherCache = Arc<tokio::sync::RwLock<MatcherCache>>;
 
 /// Corrosion uses a "tripwire" handle to signal to end async tasks, this just
 /// wraps it so it's easier to use, and removes boilerplate
@@ -754,43 +656,31 @@ impl Trip {
 }
 
 /// The context needed to create and manage subscriptions
+///
+/// Only one may exist per [`SubsManager`], clone it to share it.
 #[derive(Clone)]
 pub struct PubsubContext {
-    /// The schema for the database
-    pub schema: Arc<Schema>,
-    /// The subscription manager
-    pub subs: SubsManager,
-    /// The database pool
-    pub pool: SplitPool,
-    /// A subscription cache.
-    ///
-    /// This is needed due to how Corrosion works, where each individual [`Matcher`]
-    /// only has an mpsc channel, so if there are multiple subscribers to the
-    /// same query, and thus the same [`Matcher`], they need to be funnelled through
-    /// a broadcaster so that each individual subscriber gets the events
-    pub cache: SharedMatcherCache,
+    schema: Arc<Schema>,
+    pool: SplitPool,
+    registry: registry::MatcherRegistry,
     /// The path where subscriptions are stored
-    pub path: PathBuf,
-    pub tripwire: Tripwire,
+    path: PathBuf,
+    tripwire: Tripwire,
 }
 
 impl PubsubContext {
-    /// Creates a new [`Self`]
+    /// Creates a new [`Self`], removing any existing subscriptions at `path`.
     ///
     /// Subscriptions are never restored, state of the world is required for
     /// both mutators and subscribers
-    pub async fn new(
+    pub fn new(
         subs: SubsManager,
         path: PathBuf,
         pool: SplitPool,
         schema: Arc<Schema>,
         tripwire: Tripwire,
-        _loop_config: MatcherLoopConfig,
+        metrics: SubscriptionMetrics,
     ) -> eyre::Result<Self> {
-        let cache = Arc::new(tokio::sync::RwLock::new(MatcherCache(
-            MatcherCacheInner::default(),
-        )));
-
         if path.exists() {
             use eyre::WrapErr;
             std::fs::remove_dir_all(&path)
@@ -798,56 +688,90 @@ impl PubsubContext {
         }
 
         Ok(Self {
-            subs,
+            registry: registry::MatcherRegistry::new(subs, metrics),
             path,
             pool,
             schema,
             tripwire,
-            cache,
         })
     }
 
     /// Creates a subscription for the specified [`PubsubContext`]
     ///
     /// Database mutations that match the query specified in the params will
-    /// cause subscription events to be emitted to the receiver
+    /// cause subscription events to be emitted to the receiver.
     pub async fn subscribe(&self, params: SubParamsv1) -> Result<Subscription, MatcherUpsertError> {
         let query = expand_sql(&self.pool, &params.query).await?;
-        let mut bcast_write = self.cache.write().await;
 
-        let (handle, created) = self.subs.get_or_insert(
+        let (matcher, created) = self.registry.subscribe(
             &query,
-            &self.path,
-            &self.schema,
-            &self.pool,
-            self.tripwire.clone(),
-            MatcherLoopConfig {
-                changes_threshold: params.change_threshold,
-                process_buffer_interval: params.process_interval,
-                ..Default::default()
+            params.query.query(),
+            registry::MatcherParams {
+                path: &self.path,
+                schema: &self.schema,
+                pool: &self.pool,
+                tripwire: self.tripwire.clone(),
+                loop_config: MatcherLoopConfig {
+                    changes_threshold: params.change_threshold,
+                    process_buffer_interval: params.process_interval,
+                    ..Default::default()
+                },
             },
         )?;
 
+        let handle = matcher.handle().clone();
+        let events = matcher.events();
+        // Before the event task starts, so the initial state is received
+        let sub_rx = events.subscribe();
         let (tx, rx) = mpsc::channel(MAX_EVENTS_BUFFER_SIZE);
 
-        let query_hash = handle.hash().to_owned();
-        let id = upsert_sub(handle, created, &self.subs, &mut bcast_write, params, tx).await?;
+        let label = matcher.label();
+        let registry = matcher.registry();
+        let id = handle.id();
 
-        Ok(Subscription { id, query_hash, rx })
-    }
+        if let Some(created) = created {
+            // Dropping `matcher` removes the new matcher
+            if params.from.is_some() {
+                return Err(MatcherUpsertError::SubFromWithoutMatcher);
+            }
 
-    pub async fn remove(&self, uuid: &uuid::Uuid) -> bool {
-        let Some(matcher) = self.subs.remove(uuid) else {
-            return false;
-        };
+            tokio::spawn(
+                process_sub_channel(
+                    registry.clone(),
+                    handle.clone(),
+                    events.clone(),
+                    created.evt_rx,
+                )
+                .instrument(tracing::info_span!("process", sub_id = %id)),
+            );
 
-        matcher.cleanup().await;
+            tokio::spawn(
+                async move {
+                    let end = forward_sub_to_sender(handle, sub_rx, tx, params.skip_rows).await;
+                    registry.record_end(label, end);
+                }
+                .instrument(tracing::info_span!("forward", sub_id = %id)),
+            );
+        } else {
+            tokio::spawn(
+                async move {
+                    let end = catch_up_sub(handle, params, sub_rx, tx).await;
+                    registry.record_end(label, end);
+                }
+                .instrument(tracing::info_span!("catchup", sub_id = %id)),
+            );
+        }
 
-        true
+        Ok(Subscription {
+            query_hash: matcher.handle().hash().to_owned(),
+            id,
+            rx,
+            matcher,
+        })
     }
 
     pub async fn shutdown(&self) {
-        self.subs.drop_handles().await;
+        self.registry.shutdown().await;
 
         // Just to be sure, completely nuke the entire subscription directory
         match std::fs::remove_dir_all(&self.path) {
@@ -859,10 +783,24 @@ impl PubsubContext {
     }
 }
 
+/// A subscription to a query.
+///
+/// Dropping it ends the subscription. Subscriptions to the same query share a
+/// matcher, which is removed when the last one is dropped.
 pub struct Subscription {
+    /// The matcher id, the same for every subscription to the query.
     pub id: Uuid,
     pub query_hash: String,
-    pub rx: mpsc::Receiver<SubscriptionEvent>,
+    rx: mpsc::Receiver<SubscriptionEvent>,
+    matcher: registry::MatcherRef,
+}
+
+impl Subscription {
+    /// Receives the next event. `None` if the subscription has ended.
+    #[inline]
+    pub async fn recv(&mut self) -> Option<SubscriptionEvent> {
+        self.rx.recv().await
+    }
 }
 
 /// An async stream that buffers events, used by senders to batch changes
@@ -871,6 +809,7 @@ pub struct Subscription {
 /// since the last emitted buffer set
 pub struct BufferingSubStream {
     rx: mpsc::Receiver<SubscriptionEvent>,
+    _matcher: Option<registry::MatcherRef>,
     id: Uuid,
     max_size: u16,
     max_time: Duration,
@@ -880,14 +819,28 @@ pub struct BufferingSubStream {
 }
 
 impl BufferingSubStream {
-    /// Buffers changes from the subscription
+    /// Buffers the events of `sub`, which ends when this is dropped.
     #[inline]
     pub fn new(sub: Subscription, max_size: u16, max_time: Duration) -> Self {
+        let mut this = Self::from_receiver(sub.rx, max_size, max_time);
+        this.id = sub.id;
+        this._matcher = Some(sub.matcher);
+        this
+    }
+
+    /// Buffers the events of `rx`.
+    #[inline]
+    pub fn from_receiver(
+        rx: mpsc::Receiver<SubscriptionEvent>,
+        max_size: u16,
+        max_time: Duration,
+    ) -> Self {
         let sleep = Box::pin(tokio::time::sleep(max_time));
 
         Self {
-            rx: sub.rx,
-            id: sub.id,
+            rx,
+            _matcher: None,
+            id: Uuid::nil(),
             max_size,
             max_time,
             sleep,
