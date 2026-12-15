@@ -45,6 +45,11 @@
 - [Administration](./deployment/admin.md)
 - [Architecture Examples](./deployment/examples.md)
 
+# Architecture Decisions
+
+- [Overview](./adr.md)
+  - [0001: Remove legacy components](./adr/0001-remove-legacy-components.md)
+
 # Third Party
 
 - [Videos and Presentations](./third-party/presentations.md)
