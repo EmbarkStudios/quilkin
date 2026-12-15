@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-7b17f11c.js";
+            window.path_to_searchindex_js = "searchindex-3800ecd3.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-270f104f.js"></script>
+        <script src="toc-cf87381f.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -175,112 +175,37 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="overview"><a class="header" href="#overview">Overview</a></h1>
-<p>Quilkin is a UDP proxy, specifically designed for use with multiplayer dedicated game servers.</p>
-<h2 id="what-is-quilkin"><a class="header" href="#what-is-quilkin">What is Quilkin?</a></h2>
-<p>Quilkin on open source is a non-transparent UDP proxy specifically designed for use with large scale multiplayer
-dedicated game servers deployments, to ensure security, access control, telemetry data, metrics and more.</p>
-<p>It is designed to be used behind game clients as well as in front of dedicated game servers.</p>
-<p>Quilkin’s aim is to pull the above functionality out of bespoke, monolithic dedicated game servers and clients, and
-provide standard, composable modules that can be reused across a wide set of multiplayer games, so that game
-developers can instead focus on their game specific aspects of building a multiplayer game.</p>
-<h2 id="why-use-quilkin"><a class="header" href="#why-use-quilkin">Why use Quilkin?</a></h2>
-<p>Some of Quilkin’s advantages:</p>
+<p>Quilkin is a non-transparent UDP proxy for multiplayer dedicated game servers. It
+sits in front of game servers and provides routing, access control and metrics
+for game traffic, without changes to the game server.</p>
+<h2 id="concepts"><a class="header" href="#concepts">Concepts</a></h2>
+<p>A Quilkin instance is one binary that runs a set of <strong>services</strong> and
+<strong>providers</strong>, all selected with command line flags.</p>
 <ul>
-<li>Lower development and operational costs for securing, monitoring and making reliable multiplayer game servers and
-their communications.</li>
-<li>Provide entry-point redundancy for your game clients to connect to - making it much harder to take down your game
-servers.</li>
-<li>Multiple integration patterns, allowing you to choose the level of integration that makes sense for your
-architecture.</li>
-<li>Remove non-game specific computation out of your game server’s processing loop - and save that precious CPU for
-your game simulation!</li>
+<li><strong>Services</strong> handle traffic. The <a href="./services/udp.html">UDP</a> service proxies game
+traffic, and the <a href="./services/qcmp.html">QCMP</a> service answers latency pings.</li>
+<li><strong>Providers</strong> supply configuration: the endpoints (game servers) to send
+traffic to, and the filter chain. Configuration comes from command line
+flags, a <a href="./providers/filesystem.html">file</a>, an <a href="./providers/http.html">HTTP API</a>
+or <a href="./providers/agones.html">Agones</a>.</li>
+<li><strong>Filters</strong> process each packet in order. A <a href="./filters.html">filter chain</a>
+can capture a routing token from a packet and use it to pick the endpoint.</li>
 </ul>
-<h2 id="major-features"><a class="header" href="#major-features">Major Features</a></h2>
-<p>Quilkin incorporates these abilities:</p>
-<ul>
-<li>Non-transparent proxying of UDP data, the internal state of your game architecture is not visible to bad actors.</li>
-<li>Out of the box metrics for UDP packet information.</li>
-<li>Composable tools for access control and security.</li>
-<li>Able to be utilised as a standalone binary, with no client/server changes required or as a Rust library
-depending on how deep an integration you wish for your system.</li>
-<li>Integration with Game Server hosting platforms such as <a href="https://agones.dev">Agones</a>.</li>
-<li>Can be integrated with C/C++ code bases via FFI.</li>
-</ul>
-<h2 id="quilkin-architecture"><a class="header" href="#quilkin-architecture">Quilkin Architecture</a></h2>
-<p>Quilkin is broken up into three main components</p>
-<ul>
-<li><strong>Providers</strong> are data collection sources to enable quilkin to see its environment.</li>
-<li><strong>Services</strong> provide the the core business logic for handling UDP traffic as well meta control-plane functionality.</li>
-<li><strong>Configuration</strong> controls what a given instance is able to do, what services it runs, and providers it pulls from.</li>
-</ul>
-<pre class="mermaid">architecture-beta
-    group services(cloud)[Services]
-    group public(cloud)[Public Client API] in services
-    group private(cloud)[Internal Service API] in services
-    group providers(cloud)[Providers]
-    group config(cloud)[Configuration]
-
-    service udp(internet)[UDP] in public
-    service qcmp(internet)[QCMP] in public
-    junction sp1 in services
-    junction sp3 in services
-
-    service http(internet)[HTTP] in private
-    junction sp2 in services
-    junction sp4 in services
-
-    service k8s(cloud)[Kubernetes] in providers
-    service fs(disk)[Filesystem] in providers
-    service cli(disk)[CLI] in providers
-    junction p1 in providers
-    junction p2 in providers
-
-    service filters(disk)[Filterchains] in config
-    service endpoints(disk)[Endpoints] in config
-    service gameservers(server)[Game Servers] in config
-    service mmdb(server)[Maxmind DB] in config
-    junction c1 in config
-    junction c2 in config
-
-    service quilkin(server)[Quilkin]
-
-    sp1:T -- R:udp
-    sp1:L -- R:qcmp
-    sp1:B -- T:sp3
-
-    sp2:T -- B:sp3
-    sp4:B -- R:http
-    sp4:T -- B:sp2
-    sp3:R -- L:quilkin
-
-    quilkin:R -- L:p1
-    p1:T -- L:fs
-    p1:R -- L:k8s
-    p1:B -- T:p2
-    p2:B -- L:cli
-    c2:L -- R:mmdb
-    c2:R -- L:gameservers
-    c1:T -- B:c2
-    c1:R -- L:endpoints
-    c1:L -- R:filters
-    c1:B -- T:quilkin
-</pre>
-
-<h2 id="what-next"><a class="header" href="#what-next">What Next?</a></h2>
-<p>Quilkin provides a variety of different services depending on your use-case.
-The primary service is <a href="./services/proxy.html"><code>proxy</code></a>, which runs a reverse UDP
-proxy. To see a basic usage of the command-line interface run through the
-<a href="./deployment/quickstarts/netcat.html">netcat with Quilkin quickstart</a>.</p>
-<p>For more advanced usage, you might also be interested in:</p>
-<ul>
-<li>Checking out the <a href="./installation.html">installation guide</a></li>
-<li>Having a look at the <a href="https://github.com/EmbarkStudios/quilkin/blob/main/examples">example projects</a> for basic configuration examples.</li>
-<li>Checking out the <a href="./deployment/examples.html">example deployment architecture</a>
-for deploying quilkin for your game network.</li>
-</ul>
-<pre><code class="language-shell">$ quilkin --help
-{{#include ../../target/quilkin.commands}}
+<p>Quilkin exits if no service or provider is enabled.</p>
+<h2 id="usage"><a class="header" href="#usage">Usage</a></h2>
+<p>Proxy UDP traffic received on port 7777 to one endpoint:</p>
+<pre><code class="language-shell">quilkin --service.udp --provider.static.endpoints 127.0.0.1:8080
 </code></pre>
+<p>Every flag can also be set with an environment variable, for example
+<code>QUILKIN_SERVICE_UDP=true</code>. Run <code>quilkin --help</code> for the full list of flags and
+their defaults.</p>
+<h2 id="next-steps"><a class="header" href="#next-steps">Next steps</a></h2>
+<ul>
+<li><a href="./installation.html">Install Quilkin</a>.</li>
+<li>Run the <a href="./deployment/quickstarts/netcat.html">netcat quickstart</a>.</li>
+<li>Read the <a href="./deployment/admin.html">administration</a> and
+<a href="./deployment/metrics.html">metrics</a> pages before running Quilkin in production.</li>
+</ul>
 
                     </main>
 

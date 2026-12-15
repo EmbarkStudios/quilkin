@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7b17f11c.js";
+            window.path_to_searchindex_js = "../searchindex-3800ecd3.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-270f104f.js"></script>
+        <script src="../toc-cf87381f.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -175,106 +175,64 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="udp"><a class="header" href="#udp">UDP</a></h1>
-<p>The UDP service is the main protocol for proxying game traffic from the players to your gameservers.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Flag</th><th>Default port</th><th>Protocol</th></tr>
+</thead>
+<tbody>
+<tr><td><code>--service.udp</code></td><td>7777</td><td>UDP</td></tr>
+</tbody>
+</table>
+</div>
+<p>The UDP service proxies game traffic between clients and game servers
+(endpoints). Each packet from a client goes through the <a href="../filters.html">filter chain</a>,
+which decides which endpoint receives it. Replies from the endpoint are sent
+back to the client.</p>
+<p>Set the port with <code>--service.udp.port</code>. Run <code>quilkin --help</code> for the other
+<code>--service.udp.*</code> options: I/O backend, workers, session limit and buffer sizes.</p>
 <h2 id="endpoints"><a class="header" href="#endpoints">Endpoints</a></h2>
-<p>An Endpoint represents an address that Quilkin forwards packets to that it has received from the
-source port.</p>
-<p>It is represented by an IP address and port. An Endpoint can optionally be associated with an arbitrary set of
-<a href="#endpoint-metadata">metadata</a> as well.</p>
-<h2 id="proxy-filters"><a class="header" href="#proxy-filters">Proxy Filters</a></h2>
-<p>Filters are the way for a Quilkin proxy to intercept UDP packet traffic from the
-source and <a href="#endpoints">Endpoints</a> in either direction, and be able to inspect,
-manipulate, and route the packets as desired.</p>
-<p>See <a href="./proxy/filters.html">Filters</a>  for a deeper dive into Filters, as well as the list of build in Filters that come with
-Quilkin.</p>
-<h2 id="endpoint-metadata"><a class="header" href="#endpoint-metadata">Endpoint Metadata</a></h2>
-<p>Endpoint metadata is an arbitrary set of key value pairs that are associated with an Endpoint.</p>
-<p>These are visible to Filters when processing packets and can be used to provide more context about endpoints (e.g
-whether or not to route a packet to an endpoint). Keys must be of type string otherwise the configuration is rejected.</p>
-<p>Metadata associated with an endpoint contain arbitrary key value pairs which <a href="./proxy/filters.html">Filters</a> can consult when processing packets (e.g they can contain information that determine whether or not to route a particular packet to an endpoint).</p>
-<h3 id="specialist-endpoint-metadata"><a class="header" href="#specialist-endpoint-metadata">Specialist Endpoint Metadata</a></h3>
-<p>Access tokens that can be associated with an endpoint are simply a special piece of metadata well known to Quilkin
-and utilised by the built-in <a href="./proxy/filters/token_router.html">TokenRouter</a> filter to route packets.</p>
-<p>Such well known values are placed within an object in the endpoint metadata, under the special key <code>quilkin.dev</code>.
-Currently, only the <code>tokens</code> key is in use.</p>
-<p>As an example, the following shows the configuration for an endpoint with its metadata:</p>
+<p>An endpoint is a game server address (<code>IP:port</code>) that Quilkin forwards packets
+to. Endpoints come from <a href="../introduction.html#concepts">providers</a>.</p>
+<p>An endpoint can have metadata: key-value pairs that filters can read. The
+<code>quilkin.dev</code> key is reserved. Its <code>tokens</code> list holds the base64 encoded
+routing tokens that the <a href="../filters/token_router.html">TokenRouter</a> filter matches
+packets against:</p>
 <pre><code class="language-yaml">clusters:
   - endpoints:
     - address: 127.0.0.1:26000
       metadata:
-        canary: false
-        quilkin.dev: # This object is extracted by Quilkin and is usually reserved for built-in features
-            tokens:
+        quilkin.dev:
+          tokens:
             - MXg3aWp5Ng== # base64 for 1x7ijy6
             - OGdqM3YyaQ== # base64 for 8gj3v2i
 </code></pre>
-<p>An endpoint’s metadata can be specified alongside the endpoint in <a href="./proxy/configuration.html">static configuration</a> or using the <a href="https://www.envoyproxy.io/docs/envoy/latest/api-v3/config/endpoint/v3/endpoint_components.proto#envoy-v3-api-field-config-endpoint-v3-lbendpoint-metadata">xDS endpoint metadata</a> field when using <a href="./xds.html">dynamic configuration</a> via xDS.</p>
-<h2 id="session"><a class="header" href="#session">Session</a></h2>
-<p>A session represents ongoing communication flow between a client on a [Local Port] and an <a href="#endpoints">Endpoint</a>.</p>
-<p>Quilkin uses the “Session” concept to track traffic flowing through the proxy between any client-server pair. A
-Session serves the same purpose, and can be thought of as a lightweight version of a <code>TCP</code> session in that, while a
-TCP session requires a protocol to establish and teardown:</p>
+<h2 id="sessions"><a class="header" href="#sessions">Sessions</a></h2>
+<p>A session is the traffic between one client address and one endpoint. Quilkin
+creates a session when the filter chain first routes a packet from a client to
+an endpoint, and removes it after 60 seconds with no traffic in either direction.
+If the filter chain drops a packet, no session is created.</p>
+<p>New sessions are rejected after <code>--service.udp.sessions.limit</code> (default 5000)
+sessions are active.</p>
+<h2 id="dropped-packets"><a class="header" href="#dropped-packets">Dropped packets</a></h2>
+<p>Quilkin drops, without a reply:</p>
 <ul>
-<li>A Quilkin session is automatically created upon receiving the first packet from a client via the [Local Port] to be
-sent to an upstream <a href="#endpoints">Endpoint</a>.</li>
-<li>The session is automatically deleted after a period of inactivity (where no packet was sent between either
-party) - currently 60 seconds.</li>
+<li>Packets with a loopback, multicast, broadcast or unspecified source address.</li>
+<li>Empty packets, unless <code>--service.udp.allow-empty-packets</code> is set.</li>
+<li>Packets received before the filter chain is known.</li>
 </ul>
-<p>A session is identified by the 4-tuple <code>(client IP, client Port, server IP, server Port)</code> where the client is the
-downstream endpoint which initiated the communication with Quilkin and the server is one of the upstream Endpoints
-that Quilkin proxies traffic to.</p>
-<p>Sessions are established <em>after</em> the filter chain completes. The destination Endpoint of a packet is determined by
-the <a href="./proxy/filters.html">filter chain</a>, so a Session can only be created after filter chain completion. For example, if the
-filter chain drops all packets, then no session will ever be created.</p>
-<h2 id="diagram"><a class="header" href="#diagram">Diagram</a></h2>
-<pre class="mermaid">architecture-beta
-    group player(cloud)[Player]
-
-    service game(cloud)[Game] in player
-
-    game{group}:B --&gt; T:ioj{group}
-
-    group udpstack(cloud)[Quilkin Stack]
-    group services(server)[Service Layer] in udpstack
-
-    service providers(cloud)[Providers] in udpstack
-    service config(disk)[Configuration] in udpstack
-
-    providers:L --&gt; R:config
-    config:T --&gt; B:fc{group}
-
-    group bizlayer(cloud)[Packet Processing] in services
-    service fc(server)[Filter Chain] in bizlayer
-    service prefilters(server)[preprocessing] in bizlayer
-    service postfilters(server)[postprocessing] in bizlayer
-
-    prefilters:R --&gt; L:fc
-    fc:R --&gt; L:postfilters
-
-    group iolayer(cloud)[UDP layer] in services
-    service xdp(server)[XDP] in iolayer
-    service iouring(server)[io uring] in iolayer
-    junction ioj in iolayer
-    xdp:R -- L:ioj
-    iouring:L -- R:ioj
-    ioj:B --&gt; T:fc{group}
-
-    group gs(cloud)[Game Servers]
-    service gameserver(cloud)[Game Server] in gs
-
-    postfilters{group}:R --&gt; L:gameserver
-</pre>
-
+<p>The <code>reason</code> label of <code>quilkin_packets_dropped_total</code> gives the cause, see
+<a href="../deployment/metrics.html">Metrics</a>.</p>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../services/qcmp.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../deployment/quickstarts/agones-xonotic-sidecar.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../providers/agones.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../services/qcmp.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -284,11 +242,11 @@ filter chain drops all packets, then no session will ever be created.</p>
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../services/qcmp.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../deployment/quickstarts/agones-xonotic-sidecar.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../providers/agones.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../services/qcmp.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

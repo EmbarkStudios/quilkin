@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7b17f11c.js";
+            window.path_to_searchindex_js = "../searchindex-3800ecd3.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-270f104f.js"></script>
+        <script src="../toc-cf87381f.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -175,49 +175,37 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="capture"><a class="header" href="#capture">Capture</a></h1>
-<p>The <code>Capture</code> filter’s job is to find a series of bytes within a packet, and capture it into
-<a href="../filters.html#filter-dynamic-metadata">Filter Dynamic Metadata</a>, so that it can be utilised by filters further
-down the chain.</p>
-<p>This is often used as a way of retrieving authentication tokens from a packet, and used in combination with
-<a href="concatenate.html">Concatenate</a> and
-<a href="token_router.html">TokenRouter</a> filter to provide common packet routing utilities.</p>
-<h2 id="capture-strategies"><a class="header" href="#capture-strategies">Capture strategies</a></h2>
-<p>There are multiple strategies for capturing bytes from the packet.</p>
-<h3 id="suffix"><a class="header" href="#suffix">Suffix</a></h3>
-<p>Captures bytes from the end of the packet.</p>
-<h3 id="prefix"><a class="header" href="#prefix">Prefix</a></h3>
-<p>Captures bytes from the start of the packet.</p>
-<h3 id="regex"><a class="header" href="#regex">Regex</a></h3>
-<p>Captures bytes using a regular expression. Unlike other capture strategies,
-the regular expression can return one or many values if there are
-multiple matches.</p>
-<h3 id="quic-destination-connection-id"><a class="header" href="#quic-destination-connection-id">QUIC Destination Connection ID</a></h3>
-<p>Captures DCID from <a href="https://datatracker.ietf.org/doc/html/rfc9000">QUIC</a> conforming packets.</p>
-<h2 id="filter-name"><a class="header" href="#filter-name">Filter name</a></h2>
 <pre><code class="language-text">quilkin.filters.capture.v1alpha1.Capture
 </code></pre>
-<h2 id="configuration-examples"><a class="header" href="#configuration-examples">Configuration Examples</a></h2>
-<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
-</span><span class="boring">fn main() {
-</span><span class="boring">let yaml = "
-</span>version: v1alpha1
-filters:
+<p>Copies bytes from the packet into <a href="../filters.html#dynamic-metadata">dynamic metadata</a>,
+usually a routing token for <a href="token_router.html">TokenRouter</a>. If nothing is
+captured, the packet is dropped.</p>
+<h2 id="configuration"><a class="header" href="#configuration">Configuration</a></h2>
+<pre><code class="language-yaml">filters:
   - name: quilkin.filters.capture.v1alpha1.Capture
     config:
-      metadataKey: myapp.com/myownkey
-      prefix:
+      metadataKey: myapp.com/token # Optional, default quilkin.dev/capture
+      suffix:
         size: 3
-        remove: false
-clusters:
-  - endpoints:
-      - address: 127.0.0.1:7001
-<span class="boring">";
-</span><span class="boring">let config = quilkin::config::Config::from_reader(yaml.as_bytes()).unwrap();
-</span><span class="boring">assert_eq!(config.filters.load().len(), 1);
-</span><span class="boring">}</span></code></pre>
-<h2 id="configuration-options-rust-doc"><a class="header" href="#configuration-options-rust-doc">Configuration Options (<a href="../../../api/quilkin/filters/capture/struct.Config.html">Rust Doc</a>)</a></h2>
-<pre><code class="language-yaml">{{#include ../../../target/quilkin.filters.capture.v1alpha1.yaml}}
+        remove: true
 </code></pre>
+<p>Set exactly one strategy:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Strategy</th><th>Fields</th><th>Captures</th></tr>
+</thead>
+<tbody>
+<tr><td><code>prefix</code></td><td><code>size</code>, <code>remove</code> (optional)</td><td><code>size</code> bytes at the start of the packet</td></tr>
+<tr><td><code>suffix</code></td><td><code>size</code>, <code>remove</code> (optional)</td><td><code>size</code> bytes at the end of the packet</td></tr>
+<tr><td><code>regex</code></td><td><code>pattern</code></td><td>The matches of a regular expression</td></tr>
+<tr><td><code>quicDcid</code></td><td><code>size</code></td><td>The destination connection ID of a <a href="https://datatracker.ietf.org/doc/html/rfc9000">QUIC</a> packet</td></tr>
+</tbody>
+</table>
+</div>
+<p>With <code>remove: true</code>, the captured bytes are removed from the packet before it is
+forwarded.</p>
+<p>The filter also sets <code>&lt;metadataKey&gt;/is_present</code> to <code>true</code> or <code>false</code>.</p>
 
                     </main>
 
@@ -227,7 +215,7 @@ clusters:
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../filters/concatenate.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../filters/drop.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -241,7 +229,7 @@ clusters:
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../filters/concatenate.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../filters/drop.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

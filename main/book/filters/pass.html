@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7b17f11c.js";
+            window.path_to_searchindex_js = "../searchindex-3800ecd3.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-270f104f.js"></script>
+        <script src="../toc-cf87381f.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -175,42 +175,10 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="pass"><a class="header" href="#pass">Pass</a></h1>
-<p>The <code>Pass</code> filter that always passes any packet through it. This is useful in
-combination with conditional flow filters like <a href="match.html"><code>Matches</code></a></p>
-<h2 id="filter-name"><a class="header" href="#filter-name">Filter name</a></h2>
 <pre><code class="language-text">quilkin.filters.pass.v1alpha1.Pass
 </code></pre>
-<h2 id="configuration-examples"><a class="header" href="#configuration-examples">Configuration Examples</a></h2>
-<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
-</span><span class="boring">fn main() {
-</span><span class="boring">let yaml = "
-</span>version: v1alpha1
-clusters: 
-  - endpoints:
-    - address: 127.0.0.1:26000
-    - address: 127.0.0.1:26001
-filters:
-  - name: quilkin.filters.capture.v1alpha1.Capture
-    config:
-      metadataKey: myapp.com/token
-      prefix:
-        size: 3
-        remove: false
-  - name: quilkin.filters.match.v1alpha1.Match
-    config:
-      on_read:
-        metadataKey: myapp.com/token
-        branches:
-          - value: abc
-            name: quilkin.filters.pass.v1alpha1.Pass
-        fallthrough:
-          name: quilkin.filters.drop.v1alpha1.Drop
-<span class="boring">";
-</span><span class="boring">let config = quilkin::config::Config::from_reader(yaml.as_bytes()).unwrap();
-</span><span class="boring">assert_eq!(config.filters.load().len(), 2);
-</span><span class="boring">}</span></code></pre>
-<h2 id="configuration"><a class="header" href="#configuration">Configuration</a></h2>
-<p>No defined configuration options.</p>
+<p>Passes every packet unchanged. Use it as a branch of <a href="match.html">Match</a>. It has
+no configuration.</p>
 
                     </main>
 
@@ -220,7 +188,7 @@ filters:
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../filters/timestamp.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../filters/token_router.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -234,7 +202,7 @@ filters:
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../filters/timestamp.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../filters/token_router.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

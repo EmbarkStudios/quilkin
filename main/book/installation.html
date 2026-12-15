@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-7b17f11c.js";
+            window.path_to_searchindex_js = "searchindex-3800ecd3.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-270f104f.js"></script>
+        <script src="toc-cf87381f.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -175,55 +175,17 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="installation"><a class="header" href="#installation">Installation</a></h1>
-<p>There are variety of automated and manual methods for installing Quilkin onto
-your system. For cloud deployments Quilkin provides a <a href="#oci-image">container image</a>
-to make it easily to immediately start using it. You can also install Quilkin on
-your local machine through <a href="#cargo">Cargo</a>.</p>
-<h2 id="distributions"><a class="header" href="#distributions">Distributions</a></h2>
-<h3 id="oci-image"><a class="header" href="#oci-image"><a href="https://github.com/embarkstudios/quilkin/pkgs/container/quilkin">OCI Image</a></a></h3>
-<dl>
-  
-<dt><strong>Source / Method</strong></dt>
-
-  
-<dd>
-<pre><code class="language-shell"># A release.
-docker pull ghcr.io/embarkstudios/quilkin:&lt;version&gt;
-# A specific commit built from `main`.
-docker pull ghcr.io/embarkstudios/quilkin:&lt;short_commit&gt;
+<h2 id="container-image"><a class="header" href="#container-image">Container image</a></h2>
+<pre><code class="language-shell">docker pull ghcr.io/embarkstudios/quilkin:&lt;version&gt;
 </code></pre>
-  </dd>
-
-  
-<dt><strong>Notes</strong></dt>
-
-  
-<dd>Pre-built Quilkin binary with no preset arguments. Releases are tagged
-  <code>YYYY.M.PATCH</code> and <code>latest</code>; builds from <code>main</code> are tagged
-  with the commit's short SHA, such as <code>41673c8</code>.</dd>
-
-</dl>
-
-<h3 id="cargo"><a class="header" href="#cargo">Cargo</a></h3>
-<dl>
-  
-<dt><strong>Source / Method</strong></dt>
-
-  
-<dd>
-<pre><code>cargo install --git https://github.com/EmbarkStudios/quilkin --tag v&lt;version&gt; quilkin
+<p>Releases are tagged <code>YYYY.M.PATCH</code> and <code>latest</code>. Builds from <code>main</code> are tagged
+with the commit’s short SHA, such as <code>41673c8</code>. See the
+<a href="https://github.com/embarkstudios/quilkin/pkgs/container/quilkin">package page</a>
+for the available tags.</p>
+<h2 id="from-source"><a class="header" href="#from-source">From source</a></h2>
+<p>Quilkin is not published to crates.io. Install it from a Git tag:</p>
+<pre><code class="language-shell">cargo install --git https://github.com/EmbarkStudios/quilkin --tag v&lt;version&gt; quilkin
 </code></pre>
-  </dd>
-
-  
-<dt><strong>Notes</strong></dt>
-
-  
-<dd>Compiled from source using cargo. Quilkin is not published to crates.io,
-  so this installs from the Git tag.</dd>
-
-</dl>
-
 
                     </main>
 
@@ -233,7 +195,7 @@ docker pull ghcr.io/embarkstudios/quilkin:&lt;short_commit&gt;
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="faq.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="deployment/quickstarts/netcat.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -247,7 +209,7 @@ docker pull ghcr.io/embarkstudios/quilkin:&lt;short_commit&gt;
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="faq.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="deployment/quickstarts/netcat.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

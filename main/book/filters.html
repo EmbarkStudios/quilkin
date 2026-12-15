@@ -35,10 +35,10 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-7b17f11c.js";
+            window.path_to_searchindex_js = "searchindex-3800ecd3.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="toc-270f104f.js"></script>
+        <script src="toc-cf87381f.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -174,128 +174,53 @@
 
                 <div id="mdbook-content" class="content">
                     <main>
-                        <h1 id="packet-filters"><a class="header" href="#packet-filters">Packet Filters</a></h1>
-<p>In most cases, we would like Quilkin to do some preprocessing of received packets before sending them off to their destination. Because this stage is entirely specific to the use case at hand and differs between Quilkin deployments, we must have a say over what tweaks to perform - this is where filters come in.</p>
-<h2 id="filters-and-filter-chain"><a class="header" href="#filters-and-filter-chain">Filters and Filter chain</a></h2>
-<p>A filter represents a step in the tweaking/decision-making process of how we would like to process our packets. For example, at some step, we might choose to append some metadata to every packet we receive before forwarding it while at a later step, choose not to forward packets that don’t meet some criteria.</p>
-<p>Quilkin lets us specify any number of filters and connect them in a sequence to form a packet processing pipeline similar to a <a href="https://en.wikipedia.org/wiki/Pipeline_(Unix)" target="_blank">Unix pipeline</a> - we call this pipeline a <code>Filter chain</code>. The combination of filters and filter chain allows us to add new functionality to fit every scenario without changing Quilkin’s core.</p>
-<p>As an example, say we would like to perform the following steps in our processing pipeline to the packets we receive.</p>
-<ul>
-<li>Append a predetermined byte to the packet.</li>
-<li>Do not forward (drop) the packet if its length is over 512 bytes.</li>
-</ul>
-<p>We would create a filter corresponding to each step either by leveraging any <a href="#built-in-filters">existing filters</a>
-that do what we want or and connect them to form the following filter chain:</p>
-<pre><code class="language-bash">append | drop
-</code></pre>
-<p>When Quilkin consults our filter chain, it feeds the received packet into <code>append</code> and forwards the packet it receives (if any) from <code>drop</code> - i.e the output of <code>append</code> becomes the <code>input</code> into <code>drop</code> and so on in that order.</p>
-<p>There are a few things we note here:</p>
-<ul>
-<li>
-<p>Although we have in this example, a filter called <code>drop</code>, every filter in the filter chain has the same ability to <em>drop</em> or <em>update</em> a packet - if any filter drops a packet then no more work needs to be done regarding that packet so the next filter in the pipeline never has any knowledge that the dropped packet ever existed.</p>
-</li>
-<li>
-<p>The filter chain is consulted for every received packet, and its filters are traversed in reverse order for packets travelling in the opposite direction.
-A packet received downstream will be fed into <code>append</code> and the result from <code>drop</code> is forwarded upstream - a packet received upstream will be fed into <code>drop</code> and the result from <code>append</code> is forwarded downstream.</p>
-</li>
-<li>
-<p>Exactly one filter chain is specified and used to process all packets that flow through Quilkin.</p>
-</li>
-</ul>
-<h2 id="configuration-examples"><a class="header" href="#configuration-examples">Configuration Examples</a></h2>
-<pre class="playground"><code class="language-rust"><span class="boring">// Wrap this example within an async main function since the
-</span><span class="boring">// local_rate_limit filter spawns a task on initialization
-</span><span class="boring">#[tokio::main]
-</span><span class="boring">async fn main() {
-</span><span class="boring">let yaml = "
-</span>version: v1alpha1
+                        <h1 id="filters"><a class="header" href="#filters">Filters</a></h1>
+<p>A filter chain is an ordered list of filters. Every packet from a client goes
+through the chain, first filter to last. A filter can change the packet, choose
+its endpoint, or drop it. When a filter drops a packet, the filters after it do
+not see it. Packets from endpoints back to clients go through the chain in
+reverse order.</p>
+<p>Quilkin has one filter chain, set in the <code>filters</code> list of the
+<a href="./deployment/configuration.html">configuration file</a> or by a provider:</p>
+<pre><code class="language-yaml">version: v1alpha1
 filters:
-  - name: quilkin.filters.debug.v1alpha1.Debug
+  - name: quilkin.filters.capture.v1alpha1.Capture
     config:
-      id: debug-1
-  - name: quilkin.filters.local_rate_limit.v1alpha1.LocalRateLimit
-    config:
-      max_packets: 10
-      period: 1
-clusters:
-  - endpoints:
-    - address: 127.0.0.1:7001
-<span class="boring">";
-</span><span class="boring">let config = quilkin::config::Config::from_reader(yaml.as_bytes()).unwrap();
-</span><span class="boring">assert_eq!(config.filters.load().len(), 2);
-</span><span class="boring">}</span></code></pre>
-<p>We specify our filter chain in the <code>.filters</code> section of the proxy’s configuration which has takes a sequence of <a href="#filter-config">FilterConfig</a> objects. Each object describes all information necessary to create a single filter.</p>
-<p>The above example creates a filter chain comprising a <a href="./filters/debug.html">Debug</a> filter followed by a <a href="./filters/local_rate_limit.html">LocalRateLimit</a> filter - the effect is that every packet will be logged and the proxy will not forward more than 10 packets per second.</p>
-<blockquote>
-<p>The sequence determines the filter chain order so its ordering matters - the chain starts with the filter corresponding the first filter config and ends with the filter corresponding the last filter config in the sequence.</p>
-</blockquote>
-<h2 id="filter-dynamic-metadata"><a class="header" href="#filter-dynamic-metadata">Filter Dynamic Metadata</a></h2>
-<p>A filter within the filter chain can share data within another filter further along in the filter chain by propagating the desired data alongside the packet being processed.
-This enables sharing dynamic information at runtime, e.g information about the current packet that might be useful to other filters that process that packet.</p>
-<p>At packet processing time each packet is associated with <em>filter dynamic metadata</em> (a set of key-value pairs). Each key is a unique string while its value is an associated <a href="../../../api/quilkin/net/endpoint/metadata/enum.Value.html"><code>quilkin::metadata::Value</code></a>.
-When a filter processes a packet, it can choose to consult the associated dynamic metadata for more information or itself add/update or remove key-values from the set.</p>
-<p>As an example, the built-in [CaptureBytes] filter is one such filter that populates a packet’s filter metadata.
-[CaptureBytes] extracts information (a configurable byte sequence) from each packet and appends it to the packet’s dynamic metadata for other filters to leverage.
-On the other hand, the built-in <a href="./filters/token_router.html">TokenRouter</a> filter selects what endpoint to route a packet by consulting the packet’s dynamic metadata for a routing token.
-Consequently, we can build a filter chain with a [CaptureBytes] filter preceeding a <a href="./filters/token_router.html">TokenRouter</a> filter, both configured to write and read the same key in the dynamic metadata entry. The effect would be that packets are routed to upstream endpoints based on token information extracted from their contents.</p>
-<h3 id="well-known-dynamic-metadata"><a class="header" href="#well-known-dynamic-metadata">Well Known Dynamic Metadata</a></h3>
-<p>The following metadata are currently used by Quilkin core and built-in filters.</p>
-<div class="table-wrapper">
-<table>
-<thead>
-<tr><th>Name</th><th>Type</th><th>Description</th></tr>
-</thead>
-<tbody>
-<tr><td><code>quilkin.dev/captured</code></td><td><code>Bytes</code></td><td>The default key under which the <a href="./filters/capture.html">Capture</a> filter puts the byte slices it extracts from each packet.</td></tr>
-</tbody>
-</table>
-</div>
-<h2 id="built-in-filters"><a class="header" href="#built-in-filters">Built-in filters <a name="built-in-filters"></a></a></h2>
-<p>Quilkin includes several filters out of the box.</p>
+      suffix:
+        size: 3
+        remove: true
+  - name: quilkin.filters.token_router.v1alpha1.TokenRouter
+</code></pre>
+<p>Each entry has a <code>name</code>, which selects the filter, and an optional <code>config</code>,
+whose format depends on the filter. Run <code>quilkin generate-config-schema</code> to
+write the JSON schema of every filter’s <code>config</code>.</p>
+<h2 id="dynamic-metadata"><a class="header" href="#dynamic-metadata">Dynamic metadata</a></h2>
+<p>Filters share data about a packet through its dynamic metadata, a set of
+key-value pairs that exists while the packet is processed. For example,
+<a href="./filters/capture.html">Capture</a> reads a token from the packet and stores it under a key, and
+<a href="./filters/token_router.html">TokenRouter</a> reads that key to choose the endpoint.</p>
+<p>By default, both use the key <code>quilkin.dev/capture</code>.</p>
+<h2 id="built-in-filters"><a class="header" href="#built-in-filters">Built-in filters</a></h2>
 <div class="table-wrapper">
 <table>
 <thead>
 <tr><th>Filter</th><th>Description</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="./filters/capture.html">Capture</a></td><td>Capture specific bytes from a packet and store them in <a href="#filter-dynamic-metadata">filter dynamic metadata</a>.</td></tr>
-<tr><td><a href="./filters/concatenate.html">Concatenate</a></td><td>Add authentication tokens to packets.</td></tr>
-<tr><td><a href="./filters/debug.html">Debug</a></td><td>Logs every packet.</td></tr>
-<tr><td><a href="./filters/drop.html">Drop</a></td><td>Drop all packets</td></tr>
-<tr><td><a href="./filters/firewall.html">Firewall</a></td><td>Allowing/blocking traffic by IP and port.</td></tr>
-<tr><td><a href="./filters/load_balancer.html">LoadBalancer</a></td><td>Distributes downstream packets among upstream endpoints.</td></tr>
-<tr><td><a href="./filters/local_rate_limit.html">LocalRateLimit</a></td><td>Limit the frequency of packets.</td></tr>
-<tr><td><a href="./filters/match.html">Match</a></td><td>Change Filter behaviour based on dynamic metadata</td></tr>
-<tr><td><a href="./filters/pass.html">Pass</a></td><td>Allow all packets through</td></tr>
-<tr><td><a href="./filters/timestamp.html">Timestamp</a></td><td>Accepts a UNIX timestamp from metadata and observes the duration between that timestamp and now.</td></tr>
-<tr><td><a href="./filters/token_router.html">TokenRouter</a></td><td>Send packets to endpoints based on metadata.</td></tr>
+<tr><td><a href="./filters/capture.html">Capture</a></td><td>Copy bytes from the packet into dynamic metadata</td></tr>
+<tr><td><a href="./filters/drop.html">Drop</a></td><td>Drop every packet</td></tr>
+<tr><td><a href="./filters/match.html">Match</a></td><td>Run a different filter depending on a dynamic metadata value</td></tr>
+<tr><td><a href="./filters/pass.html">Pass</a></td><td>Pass every packet</td></tr>
+<tr><td><a href="./filters/token_router.html">TokenRouter</a></td><td>Send the packet to the endpoints whose token matches a metadata value</td></tr>
 </tbody>
 </table>
 </div>
-<h2 id="filterconfig"><a class="header" href="#filterconfig">FilterConfig <a name="filter-config"></a></a></h2>
-<p>Represents configuration for a filter instance.</p>
-<pre><code class="language-yaml">properties:
-  name:
-    type: string
-    description: |
-      Identifies the type of filter to be created.
-      This value is unique for every filter type - please consult the documentation for the particular filter for this value.
-
-  config:
-    type: object
-    description: |
-      The configuration value to be passed onto the created filter.
-      This is passed as an object value since it is specific to the filter's type and is validated by the filter
-      implementation. Please consult the documentation for the particular filter for its schema.
-
-required: [ 'name' ]
-</code></pre>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="providers/http.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="providers/agones.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -309,7 +234,7 @@ required: [ 'name' ]
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="providers/http.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="providers/agones.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 

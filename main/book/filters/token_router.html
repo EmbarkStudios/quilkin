@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7b17f11c.js";
+            window.path_to_searchindex_js = "../searchindex-3800ecd3.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-270f104f.js"></script>
+        <script src="../toc-cf87381f.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -175,76 +175,32 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="tokenrouter"><a class="header" href="#tokenrouter">TokenRouter</a></h1>
-<p>The <code>TokenRouter</code> filter’s job is to provide a mechanism to declare which Endpoints a packet should be sent to.</p>
-<p>This Filter provides this functionality by comparing a byte array token found in the
-<a href="../filters.html#filter-dynamic-metadata">Filter Dynamic Metadata</a> from a previous Filter, and comparing it to
-<a href="../../proxy.html#endpoints">Endpoint’s tokens</a>, and sending packets to those Endpoints only if there is a match.</p>
-<h2 id="filter-name"><a class="header" href="#filter-name">Filter name</a></h2>
 <pre><code class="language-text">quilkin.filters.token_router.v1alpha1.TokenRouter
 </code></pre>
-<h2 id="configuration-examples"><a class="header" href="#configuration-examples">Configuration Examples</a></h2>
-<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
-</span><span class="boring">fn main() {
-</span><span class="boring">let yaml = "
-</span>version: v1alpha1
-filters:
+<p>Sends each packet to the endpoints that have a token equal to a value in
+<a href="../filters.html#dynamic-metadata">dynamic metadata</a>. Endpoint tokens are set in
+the endpoint’s <code>quilkin.dev.tokens</code> metadata, see
+<a href="../services/udp.html#endpoints">Endpoints</a>.</p>
+<p>The packet is dropped if the metadata key is not set, or if no endpoint has a
+matching token.</p>
+<h2 id="configuration"><a class="header" href="#configuration">Configuration</a></h2>
+<pre><code class="language-yaml">filters:
   - name: quilkin.filters.token_router.v1alpha1.TokenRouter
     config:
-        metadataKey: myapp.com/myownkey
-clusters:
-  - endpoints:
-    - address: 127.0.0.1:26000
-      metadata:
-        quilkin.dev:
-          tokens:
-            - MXg3aWp5Ng== # Authentication is provided by these ids, and matched against
-            - OGdqM3YyaQ== # the value stored in Filter dynamic metadata
-    - address: 127.0.0.1:26001
-      metadata:
-        quilkin.dev:
-          tokens:
-            - bmt1eTcweA==
-<span class="boring">";
-</span><span class="boring">let config = quilkin::config::Config::from_reader(yaml.as_bytes()).unwrap();
-</span><span class="boring">assert_eq!(config.filters.load().len(), 1);
-</span><span class="boring">}</span></code></pre>
-<p>View the <a href="capture.html">CaptureBytes</a> filter documentation for more details.</p>
-<h2 id="configuration-options-rust-doc"><a class="header" href="#configuration-options-rust-doc">Configuration Options (<a href="../../api/quilkin/filters/token_router/struct.Config.html">Rust Doc</a>)</a></h2>
-<pre><code class="language-yaml">{{#include ../../../target/quilkin.filters.token_router.v1alpha1.yaml}}
+      metadataKey: myapp.com/token # Optional, default quilkin.dev/capture
 </code></pre>
-<h2 id="metrics"><a class="header" href="#metrics">Metrics</a></h2>
-<ul>
-<li><code>quilkin_filter_TokenRouter_packets_dropped_total</code>
-A counter of the total number of packets that have been dropped. This is also provided with a <code>Reason</code> label, as there
-are differing reasons for packets to be dropped:
-<ul>
-<li><code>NoEndpointMatch</code> - The token provided via the Filter dynamic metadata does not match any Endpoint’s tokens.</li>
-<li><code>NoTokenFound</code> - No token has been found in the Filter dynamic metadata.</li>
-<li><code>InvalidToken</code> - The data found for the token in the Filter dynamic metadata is not of the correct data type
-(<code>Vec&lt;u8&gt;</code>)</li>
-</ul>
-</li>
-</ul>
-<h2 id="sample-applications"><a class="header" href="#sample-applications">Sample Applications</a></h2>
-<h3 id="packet-authentication"><a class="header" href="#packet-authentication">Packet Authentication</a></h3>
-<p>In combination with several other filters, the <code>TokenRouter</code> can be utilised as an authentication and access control
-mechanism for all incoming packets.</p>
-<p>Capturing the authentication token from an incoming packet can be implemented via the <a href="capture.html">CaptureByte</a>
-filter, with an example outlined below, or any other filter that populates the configured dynamic metadata key for the
-authentication token to reside.</p>
-<p>It is assumed that the endpoint tokens that are used for authentication are generated by an external system, are
-appropriately cryptographically random and sent to each proxy securely.</p>
-<p>For example, a configuration would look like:</p>
-<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
-</span><span class="boring">fn main() {
-</span><span class="boring">let yaml = "
-</span>version: v1alpha1
+<h2 id="token-routing-and-access-control"><a class="header" href="#token-routing-and-access-control">Token routing and access control</a></h2>
+<p><a href="capture.html">Capture</a> followed by TokenRouter routes each packet by a token that
+the client appends to it, and drops packets without a valid token. The tokens
+come from an external system, such as a matchmaker, and must be random enough
+that they can’t be guessed.</p>
+<pre><code class="language-yaml">version: v1alpha1
 filters:
-  - name: quilkin.filters.capture.v1alpha1.Capture # Capture and remove the authentication token
+  - name: quilkin.filters.capture.v1alpha1.Capture
     config:
       suffix:
-          size: 3
-          remove: true
+        size: 3
+        remove: true
   - name: quilkin.filters.token_router.v1alpha1.TokenRouter
 clusters:
   - endpoints:
@@ -252,29 +208,24 @@ clusters:
       metadata:
         quilkin.dev:
           tokens:
-            - MXg3aWp5Ng== # Authentication is provided by these ids, and matched against
-            - OGdqM3YyaQ== # the value stored in Filter dynamic metadata
+            - YWJj # base64 for abc
     - address: 127.0.0.1:26001
       metadata:
         quilkin.dev:
           tokens:
-             - bmt1eTcweA==
-<span class="boring">";
-</span><span class="boring">let config = quilkin::config::Config::from_reader(yaml.as_bytes()).unwrap();
-</span><span class="boring">assert_eq!(config.filters.load().len(), 2);
-</span><span class="boring">}</span></code></pre>
-<p>On the game client side the <a href="concatenate.html">Concatenate</a> filter could also be used to add authentication
-tokens to outgoing packets.</p>
+            - eHl6 # base64 for xyz
+</code></pre>
+<p>A packet that ends in <code>abc</code> goes to <code>127.0.0.1:26000</code>, with <code>abc</code> removed.</p>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../filters/timestamp.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../filters/pass.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../sdks/unreal-engine.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../deployment/configuration.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -284,11 +235,11 @@ tokens to outgoing packets.</p>
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../filters/timestamp.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../filters/pass.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../sdks/unreal-engine.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../deployment/configuration.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

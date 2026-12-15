@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7b17f11c.js";
+            window.path_to_searchindex_js = "../searchindex-3800ecd3.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-270f104f.js"></script>
+        <script src="../toc-cf87381f.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -175,29 +175,17 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="match"><a class="header" href="#match">Match</a></h1>
-<p>The <code>Match</code> filter’s job is to provide a mechanism to change behaviour based
-on dynamic metadata. This filter behaves similarly to the <code>match</code> expression
-in Rust or <code>switch</code> statements in other languages.</p>
-<h2 id="filter-name"><a class="header" href="#filter-name">Filter name</a></h2>
 <pre><code class="language-text">quilkin.filters.match.v1alpha1.Match
 </code></pre>
-<h2 id="configuration-examples"><a class="header" href="#configuration-examples">Configuration Examples</a></h2>
-<!-- ANCHOR: example -->
-<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
-</span><span class="boring">fn main() {
-</span><span class="boring">let yaml = "
-</span>version: v1alpha1
-clusters: 
-  - endpoints:
-    - address: 127.0.0.1:26000
-    - address: 127.0.0.1:26001
-filters:
+<p>Runs one filter out of several, depending on a value in
+<a href="../filters.html#dynamic-metadata">dynamic metadata</a>, like a <code>switch</code> statement.</p>
+<h2 id="configuration"><a class="header" href="#configuration">Configuration</a></h2>
+<pre><code class="language-yaml">filters:
   - name: quilkin.filters.capture.v1alpha1.Capture
     config:
       metadataKey: myapp.com/token
       prefix:
         size: 3
-        remove: false
   - name: quilkin.filters.match.v1alpha1.Match
     config:
       on_read:
@@ -207,28 +195,29 @@ filters:
             name: quilkin.filters.pass.v1alpha1.Pass
         fallthrough:
           name: quilkin.filters.drop.v1alpha1.Drop
-<span class="boring">";
-</span><span class="boring">let config = quilkin::config::Config::from_reader(yaml.as_bytes()).unwrap();
-</span><span class="boring">assert_eq!(config.filters.load().len(), 2);
-</span><span class="boring">}</span></code></pre>
-<!--  ANCHOR_END: example -->
-<h2 id="configuration-options-rust-doc"><a class="header" href="#configuration-options-rust-doc">Configuration Options (<a href="../../api/quilkin/filters/match/struct.Config.html">Rust Doc</a>)</a></h2>
-<pre><code class="language-yaml">{{#include ../../../target/quilkin.filters.match.v1alpha1.yaml}}
 </code></pre>
-<p>View the <a href="../../api/quilkin/filters/match/struct.Config.html">Match</a> filter documentation for more details.</p>
+<p><code>on_read</code> applies to packets from clients and <code>on_write</code> to packets from
+endpoints. Each takes:</p>
+<ul>
+<li><code>metadataKey</code>: the metadata key to compare.</li>
+<li><code>branches</code>: a list of <code>value</code> and the filter (<code>name</code>, <code>config</code>) to run when
+the metadata equals <code>value</code>.</li>
+<li><code>fallthrough</code>: the filter to run when no branch matches. Defaults to
+<a href="drop.html">Drop</a>.</li>
+</ul>
 <h2 id="metrics"><a class="header" href="#metrics">Metrics</a></h2>
 <ul>
-<li><code>quilkin_filter_int_counter{label="packets_matched_total"}</code>
-A counter of the total number of packets where the dynamic metadata matches a branch value.</li>
-<li><code>quilkin_filter_int_counter{label="packets_fallthrough_total"}</code>
-A counter of the total number of packets that are processed by the fallthrough configuration.</li>
+<li><code>quilkin_filter_int_counter{label="packets_matched_total"}</code>: packets that
+matched a branch.</li>
+<li><code>quilkin_filter_int_counter{label="packets_fallthrough_total"}</code>: packets that
+went to <code>fallthrough</code>.</li>
 </ul>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../filters/local_rate_limit.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../filters/drop.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -242,7 +231,7 @@ A counter of the total number of packets that are processed by the fallthrough c
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../filters/local_rate_limit.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../filters/drop.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 

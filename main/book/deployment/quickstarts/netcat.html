@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7b17f11c.js";
+            window.path_to_searchindex_js = "../../searchindex-3800ecd3.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-270f104f.js"></script>
+        <script src="../../toc-cf87381f.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -175,58 +175,45 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="quickstart-quilkin-with-netcat"><a class="header" href="#quickstart-quilkin-with-netcat">Quickstart: Quilkin with netcat</a></h1>
+<p>This sends UDP packets through Quilkin to a local echo server.</p>
 <h2 id="requirements"><a class="header" href="#requirements">Requirements</a></h2>
 <ul>
-<li>A *nix terminal</li>
-<li>A binary release of Quilkin from the <a href="https://github.com/EmbarkStudios/quilkin/releases">Github releases page</a> or by running <code>cargo install quilkin</code></li>
-<li><a href="https://www.google.com/search?q=ncat">ncat</a></li>
-<li><a href="http://netcat.sourceforge.net/">netcat</a></li>
+<li>A Linux or macOS terminal</li>
+<li>Quilkin, see <a href="../../installation.html">Installation</a></li>
+<li><a href="https://nmap.org/ncat/">ncat</a> and netcat (<code>nc</code>)</li>
 </ul>
-<h2 id="1-start-an-udp-echo-service"><a class="header" href="#1-start-an-udp-echo-service">1. Start an udp echo service</a></h2>
-<p>So that we have a target for sending UDP packets to, let’s use <code>ncat</code> to create a simple UDP echo process.</p>
-<p>To do this run:</p>
+<h2 id="1-start-a-udp-echo-server"><a class="header" href="#1-start-a-udp-echo-server">1. Start a UDP echo server</a></h2>
 <pre><code class="language-shell">ncat -e $(which cat) -k -u -l 8080
 </code></pre>
-<p>This routes all UDP packets that <code>ncat</code> receives to the local <code>cat</code> process, which echoes it back.</p>
+<p><code>ncat</code> sends every UDP packet it receives to <code>cat</code>, which echoes it back.</p>
 <h2 id="2-start-quilkin"><a class="header" href="#2-start-quilkin">2. Start Quilkin</a></h2>
-<p>Next let’s configure Quilkin in proxy mode, with a static configuration that points at the
-UDP echo service we just started.</p>
-<pre><code class="language-shell">quilkin proxy --to 127.0.0.1:8080
+<p>In a second terminal:</p>
+<pre><code class="language-shell">quilkin --service.udp --provider.static.endpoints 127.0.0.1:8080
 </code></pre>
-<p>This configuration will start Quilkin on the <a href="../../services/proxy.html">default proxy port</a>, and it will
-redirect all incoming UDP traffic to a single endpoint of 127.0.0.1, port 8080.</p>
-<p>You should see an output like the following:</p>
-<pre><code class="language-shell">{"timestamp":"2023-01-19T10:16:23.399277Z","level":"INFO","fields":{"message":"Starting Quilkin","version":"0.6
-.0-dev","commit":"72176a191ffc3a597e3834ee1d0090b30caf81d4"},"target":"quilkin::cli","filename":"src/cli.rs"}
-{"timestamp":"2023-01-19T10:16:23.399771Z","level":"INFO","fields":{"message":"Starting admin endpoint","addres
-s":"0.0.0.0:8000"},"target":"quilkin::admin","filename":"src/admin.rs"}
-{"timestamp":"2023-01-19T10:16:23.400544Z","level":"INFO","fields":{"message":"Starting","port":7777,"proxy_id"
-:"7e9fc464-6ccc-41fe-afc4-6c97089de9b8"},"target":"quilkin::proxy","filename":"src/proxy.rs"}
-{"timestamp":"2023-01-19T10:16:23.401192Z","level":"INFO","fields":{"message":"Quilkin is ready"},"target":"qui
-</code></pre>
+<p>Quilkin listens for UDP on port 7777 and forwards all traffic to the echo
+server at <code>127.0.0.1:8080</code>.</p>
 <h2 id="3-send-a-packet"><a class="header" href="#3-send-a-packet">3. Send a packet</a></h2>
-<p>In (yet 😃) another shell, let’s use netcat to send an udp packet.</p>
-<p>Run the following to connect netcat to Quilkin’s receiving port of 7000 via UDP (<code>-u</code>):</p>
-<pre><code class="language-shell">nc -u 127.0.0.1 7777
+<p>In a third terminal, connect to Quilkin with netcat. Use the machine’s network
+address, not <code>127.0.0.1</code> or <code>localhost</code>: Quilkin drops packets with a loopback
+source address.</p>
+<pre><code class="language-shell">nc -u &lt;your-ip&gt; 7777
 </code></pre>
-<p>Type the word “test” and hit enter, you should see it echoed back to you like so:</p>
-<pre><code class="language-shell">nc -u 127.0.0.1 7777
-test
+<p>Type <code>test</code> and press enter. The echo server’s reply comes back through Quilkin:</p>
+<pre><code class="language-shell">test
 test
 </code></pre>
-<p>Feel free to send even more packets, as many as you would like 👍.</p>
-<p>Congratulations! You have successfully routed a UDP packet and back again with Quilkin!</p>
-<p>What’s next?</p>
+<h2 id="next-steps"><a class="header" href="#next-steps">Next steps</a></h2>
 <ul>
-<li>Run through the <a href="agones-xonotic-sidecar.html">Quilkin with Agones quickstart</a>.</li>
-<li>Have a look at some of <a href="https://github.com/EmbarkStudios/quilkin/blob/main/examples">the examples</a> we have.</li>
+<li>Run Quilkin in Kubernetes with the
+<a href="agones-xonotic-sidecar.html">Agones sidecar quickstart</a>.</li>
+<li>Add a <a href="../../filters.html">filter chain</a> with a <a href="../configuration.html">configuration file</a>.</li>
 </ul>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../../faq.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../../installation.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -240,7 +227,7 @@ test
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../../faq.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../../installation.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 

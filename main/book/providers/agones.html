@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7b17f11c.js";
+            window.path_to_searchindex_js = "../searchindex-3800ecd3.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-270f104f.js"></script>
+        <script src="../toc-cf87381f.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -175,45 +175,39 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="agones-provider"><a class="header" href="#agones-provider">Agones Provider</a></h1>
-<p>The <a href="https://agones.dev">Agones</a> Provider is built to simplify Quilkin integration with Agones
-game server hosting on top of <a href="https://kubernetes.io">Kubernetes</a>.</p>
-<p>This provider watches for changes in Agones
-<a href="https://agones.dev/site/docs/getting-started/create-gameserver/"><code>GameServer</code> resources</a> in a cluster, and
-utilises that information to provide <a href="../../proxy.html#endpoints">Endpoint</a> information to connected Quilkin proxies.</p>
-<blockquote>
-<p>Currently, the Agones provider can only discover resources within the cluster it is running in.</p>
-</blockquote>
-<h2 id="endpoint-configuration"><a class="header" href="#endpoint-configuration">Endpoint Configuration</a></h2>
-<p>This provider watches the Kubernetes clusters for <code>Allocated</code>
-<a href="https://agones.dev/site/docs/reference/gameserver/#gameserver-state-diagram">Agones GameServers</a>
-and exposes their IP address and Port as <a href="../../proxy.html#endpoints">Endpoints</a> to any connected Quilkin proxies.</p>
-<blockquote>
-<p>Since an Agones GameServer can have multiple ports exposed, if multiple ports are in
-use, the server will pick the first port in the port list.</p>
-</blockquote>
-<p>By default the Agones xDS provider will look in the <code>default</code> namespace for any <code>GameServer</code> resources, but it can be
-configured via the <code>--gameservers-namespace</code> argument.</p>
-<h3 id="access-tokens"><a class="header" href="#access-tokens">Access Tokens</a></h3>
-<p>The set of <a href="../../proxy.html#specialist-endpoint-metadata">access tokens</a> for the associated Endpoint can be
-set by adding a comma separated standard base64 encoded strings. This must be added under an annotation
-<code>quilkin.dev/tokens</code> in the
-<a href="https://agones.dev/site/docs/reference/agones_crd_api_reference/#agones.dev/v1.GameServer">GameServer</a>’s metadata.</p>
-<p>For example:</p>
-<pre><code class="language-yaml">annotations:
-   # Sets two tokens for the corresponding endpoint with values 1x7ijy6 and 8gj3v2i respectively.
-   quilkin.dev/tokens: MXg3aWp5Ng==,OGdqM3YyaQ==
+<p>The Agones provider reads configuration from the Kubernetes cluster that Quilkin
+runs in. It has two parts, which are usually enabled together:</p>
+<ul>
+<li><code>--provider.k8s.agones</code> watches <a href="https://agones.dev">Agones</a> <code>GameServer</code>
+resources and turns them into endpoints.</li>
+<li><code>--provider.k8s</code> watches a <code>ConfigMap</code> for the filter chain.</li>
+</ul>
+<pre><code class="language-sh">quilkin --service.udp --provider.k8s --provider.k8s.agones
 </code></pre>
-<h2 id="filter-configuration"><a class="header" href="#filter-configuration">Filter Configuration</a></h2>
-<p>The Agones provider watches for a singular <a href="https://kubernetes.io/docs/concepts/configuration/configmap/"><code>ConfigMap</code></a>
-that has the label of <code>quilkin.dev/configmap: "true"</code>, and any changes that happen to it, and use its contents to
-send <a href="../../../services/proxy/filters.html">Filter</a> configuration to any connected Quilkin proxies.</p>
-<p>The <code>ConfigMap</code> contents should be a valid Quilkin <a href="../../../services/proxy/configuration.html">file configuration</a>, but with no
-Endpoint data.</p>
-<p>For example:</p>
+<p>Quilkin uses the default kubeconfig or in-cluster credentials. Its service
+account needs <code>get</code>, <code>list</code> and <code>watch</code> permissions on <code>gameservers</code>
+(<code>agones.dev</code>) and <code>configmaps</code>.</p>
+<h2 id="endpoints"><a class="header" href="#endpoints">Endpoints</a></h2>
+<p>Each <code>Allocated</code> <code>GameServer</code> becomes an endpoint, using its address and the
+first port in its port list. <code>GameServers</code> in other states are not endpoints.</p>
+<p>Routing tokens are read from the <code>quilkin.dev/tokens</code> annotation, as a comma
+separated list of base64 strings. Set it at
+<a href="https://agones.dev/site/docs/reference/gameserverallocation/">allocation time</a>:</p>
+<pre><code class="language-yaml">annotations:
+  # Two tokens, 1x7ijy6 and 8gj3v2i
+  quilkin.dev/tokens: MXg3aWp5Ng==,OGdqM3YyaQ==
+</code></pre>
+<p><code>GameServers</code> are watched in the <code>default</code> namespace. Set others with
+<code>--provider.k8s.agones.namespaces</code> (comma separated).</p>
+<h2 id="filter-chain"><a class="header" href="#filter-chain">Filter chain</a></h2>
+<p>Quilkin watches for a <code>ConfigMap</code> with the label <code>quilkin.dev/configmap: "true"</code>
+in the namespace set by <code>--provider.k8s.namespace</code> (default <code>default</code>). The
+<code>quilkin.yaml</code> key holds a <a href="../deployment/configuration.html">configuration file</a>;
+only its <code>filters</code> are used.</p>
 <pre><code class="language-yaml">apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: quilkin-xds-filter-config
+  name: quilkin-filter-config
   labels:
     quilkin.dev/configmap: "true"
 data:
@@ -227,25 +221,16 @@ data:
             remove: true
       - name: quilkin.filters.token_router.v1alpha1.TokenRouter
 </code></pre>
-<p>By default the Agones xDS provider will look in the <code>default</code> namespace for this <code>ConfigMap</code>, but it can be
-configured via the <code>--config-namespace</code> argument.</p>
-<h2 id="usage"><a class="header" href="#usage">Usage</a></h2>
-<p>As an example, the following runs quilkin against a cluster (using default
-kubeconfig authentication) in the <code>default</code> namespace.</p>
-<pre><code class="language-sh">quilkin --provider.k8s.agones --provider.k8s.agones.namespace=default
-</code></pre>
-<p>For a full referenmce of deploying this provider in a Kubernetes cluster, with appropriate <a href="https://kubernetes.io/docs/concepts/workloads/controllers/deployment/">Deployments</a>, <a href="https://kubernetes.io/docs/concepts/services-networking/service/">Services</a>,
-and <a href="https://kubernetes.io/docs/reference/access-authn-authz/rbac/">RBAC</a> Rules, there is an <a href="https://github.com/EmbarkStudios/quilkin/tree/main/examples/agones-xonotic-xds">Agones, xDS and Xonotic example</a>.</p>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../services/udp.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../providers/http.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../providers/filesystem.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../filters.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -255,11 +240,11 @@ and <a href="https://kubernetes.io/docs/reference/access-authn-authz/rbac/">RBAC
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../services/udp.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../providers/http.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../providers/filesystem.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../filters.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

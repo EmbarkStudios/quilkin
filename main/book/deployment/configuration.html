@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7b17f11c.js";
+            window.path_to_searchindex_js = "../searchindex-3800ecd3.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-270f104f.js"></script>
+        <script src="../toc-cf87381f.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -175,96 +175,66 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="configuration-file"><a class="header" href="#configuration-file">Configuration File</a></h1>
-<p>While much of Quilkin’s proxy configuration can be configured via its
-<a href="../proxy.html">command line interface</a>, if you have a larger or more complex configuration
-it might be useful to use a configuration file instead.</p>
-<p>The following is the schema and reference for Quilkin’s proxy configuration
-file. See the <a href="https://github.com/EmbarkStudios/quilkin/blob/main/examples">examples</a> folder for example configuration files.</p>
-<p>By default, Quilkin will look for a configuration file named <code>quilkin.yaml</code> in
-its current running directory first, then if not present, in
-<code>/etc/quilkin/quilkin.yaml</code> on UNIX systems. This can be overridden with the
-<code>-c/--config</code> command-line argument, or the <code>QUILKIN_FILENAME</code>
-environment variable.</p>
-<h2 id="static-configuration"><a class="header" href="#static-configuration">Static Configuration</a></h2>
-<p>Example of a full configuration for <code>quilkin proxy</code> that utlisies a static
-endpoint configuration to specify two endpoints with <code>token</code> metadata attached to each:</p>
-<pre><code class="language-yaml">{{#include ../../examples/proxy.yaml:17:100}}
+<p>A configuration file sets the endpoints and the filter chain in YAML. Settings
+for services and providers are command line flags, see <code>quilkin --help</code>.</p>
+<p>Quilkin reads the file given with <code>-c/--config</code> (or <code>QUILKIN_CONFIG</code>), which
+defaults to <code>quilkin.yaml</code> in the working directory. If that file does not
+exist, it reads <code>/etc/quilkin/quilkin.yaml</code>. If neither exists, Quilkin starts
+without a file.</p>
+<p>The file is read once, at startup. To apply changes while Quilkin runs, use the
+<a href="../providers/filesystem.html">filesystem provider</a>.</p>
+<h2 id="example"><a class="header" href="#example">Example</a></h2>
+<pre><code class="language-yaml">version: v1alpha1
+id: my-proxy
+filters:
+  - name: quilkin.filters.capture.v1alpha1.Capture
+    config:
+      suffix:
+        size: 3
+        remove: true
+  - name: quilkin.filters.token_router.v1alpha1.TokenRouter
+clusters:
+  - endpoints:
+    - address: 127.0.0.1:26000
+      metadata:
+        quilkin.dev:
+          tokens:
+            - YWJj # base64 for abc
+    - address: 127.0.0.1:26001
+      metadata:
+        quilkin.dev:
+          tokens:
+            - eHl6 # base64 for xyz
 </code></pre>
-<p>This is a great use of a static configuration file, as we only get a singular <code>--to</code> endpoint address via the
-command line arguments.</p>
-<p>We can also configure <a href="./filters.html">Filters</a> via the configuration file. See that section for documentation.</p>
-<h2 id="dynamic-configuration"><a class="header" href="#dynamic-configuration">Dynamic Configuration</a></h2>
-<p>If you need to dynamically change either Filters and/or Endpoints at runtime, see the <a href="../xds.html">Control Plane</a>
-documentation on the configuration API surface, and built in dynamic management providers.</p>
-<h2 id="json-schema"><a class="header" href="#json-schema">Json Schema</a></h2>
-<p>The full <a href="https://json-schema.org/">JSON Schema</a> for the YAML configuration file.</p>
-<pre><code class="language-yaml">type: object
-properties:
-  version:
-    type: string
-    description: |
-      The configuration file version to use.
-    enum:
-      - v1alpha1
-  id:
-      type: string
-      description: |
-          An identifier for the proxy instance.
-      default: On linux, the machine hostname is used as default. On all other platforms a UUID is generated for the proxy.
-  port:
-      type: integer
-      description: |
-          The listening port. In "proxy" mode, the port for traffic to be sent to. In "manage" mode, the port to connect to the xDS API.
-      default: 7000
-  maxmind_db:
-    type: string
-    description: |
-      The remote URL or local file path to retrieve the Maxmind database (requires licence).
-  filters:
-    type: array
-    description: |
-      A filter chain.
-    items:
-      '$ref': {} # Refer to the Filter documentation for a filter configuration schema.
-  clusters:
-    type: array
-    description: |
-      grouping of endpoints, per cluster.
-    items:
-      type: object
-      properties:
-        endpoints:
-          type: array
-          description: |
-            A list of upstream endpoints to forward packets to.
-          items:
-            type: object
-            description: |
-              An upstream endpoint
-            properties:
-              address:
-                type: string
-                description: |
-                  Socket address of the endpoint. This must be of the ´IP:Port` form e.g `192.168.1.1:7001`
-                metadata:
-                  type: object
-                  description: |
-                    Arbitrary key value pairs that is associated with the endpoint.
-                    These are visible to Filters when processing packets and can be used to provide more context about endpoints (e.g whether or not to route a packet to an endpoint).
-                    Keys must be of type string otherwise the configuration is rejected.
-            required:
-              - address
-</code></pre>
+<h2 id="fields"><a class="header" href="#fields">Fields</a></h2>
+<p>Unknown fields are an error.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Field</th><th>Description</th></tr>
+</thead>
+<tbody>
+<tr><td><code>version</code></td><td>Always <code>v1alpha1</code>.</td></tr>
+<tr><td><code>id</code></td><td>Identifier of this instance. Overrides <code>--service.id</code>, which defaults to the hostname.</td></tr>
+<tr><td><code>filters</code></td><td>The <a href="../filters.html">filter chain</a>: a list of <code>name</code> and optional <code>config</code>.</td></tr>
+<tr><td><code>clusters</code></td><td>A list of clusters. Each has an <code>endpoints</code> list.</td></tr>
+<tr><td><code>icao_code</code></td><td>The ICAO code of this instance’s location, see <a href="../services/qcmp.html#datacenter-latency-phoenix">QCMP</a>.</td></tr>
+<tr><td><code>qcmp_port</code></td><td>The QCMP port to advertise for this instance.</td></tr>
+</tbody>
+</table>
+</div>
+<p>Each endpoint has an <code>address</code> (<code>IP:port</code> or <code>hostname:port</code>) and optional
+<code>metadata</code>, see <a href="../services/udp.html#endpoints">Endpoints</a>.</p>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../sdks/unreal-engine.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../filters/token_router.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../deployment/metrics.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../deployment/admin.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -274,11 +244,11 @@ properties:
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../sdks/unreal-engine.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../filters/token_router.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../deployment/metrics.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../deployment/admin.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

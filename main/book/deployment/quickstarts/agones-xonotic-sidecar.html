@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-7b17f11c.js";
+            window.path_to_searchindex_js = "../../searchindex-3800ecd3.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-270f104f.js"></script>
+        <script src="../../toc-cf87381f.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -175,86 +175,44 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="quickstart-quilkin-with-agones-and-xonotic-sidecar"><a class="header" href="#quickstart-quilkin-with-agones-and-xonotic-sidecar">Quickstart: Quilkin with Agones and Xonotic (Sidecar)</a></h1>
+<p>This runs Quilkin as a sidecar next to each <a href="https://xonotic.org/">Xonotic</a> game
+server in an <a href="https://agones.dev/">Agones</a> Fleet. Quilkin receives the game
+traffic and forwards it to the game server over localhost.</p>
 <h2 id="requirements"><a class="header" href="#requirements">Requirements</a></h2>
 <ul>
-<li>A terminal with <code>kubectl</code> installed</li>
-<li>A local copy of the <a href="https://xonotic.org/">Xonotic</a> client</li>
-<li>A running <a href="https://agones.dev/">Agones</a> Kubernetes cluster
-<ul>
-<li><a href="https://agones.dev/site/docs/installation/">Installation instructions</a></li>
-<li>If you aren’t familiar with Agones, we recommend working through their
-<a href="https://agones.dev/site/docs/getting-started/">Getting Started</a> guides.</li>
+<li><code>kubectl</code></li>
+<li>A Kubernetes cluster with <a href="https://agones.dev/site/docs/installation/">Agones installed</a></li>
+<li>The <a href="https://xonotic.org/">Xonotic</a> client</li>
 </ul>
-</li>
-</ul>
-<h2 id="1-agones-fleet-with-quilkin"><a class="header" href="#1-agones-fleet-with-quilkin">1. Agones Fleet with Quilkin</a></h2>
-<p>In this step, we’re going to set up a Xonotic dedicated game server, with Quilkin running as a
-<a href="../examples.html#server-proxy-as-a-sidecar">sidecar</a>, which will give us access to all the
-<a href="../../services/proxy/metrics.html">metrics</a> that Quilkin provides.</p>
+<h2 id="1-create-the-fleet"><a class="header" href="#1-create-the-fleet">1. Create the Fleet</a></h2>
 <pre><code class="language-shell">kubectl apply -f https://raw.githubusercontent.com/EmbarkStudios/quilkin/main/examples/agones-xonotic-sidecar/sidecar.yaml
 </code></pre>
-<p>This applies two resources to your cluster:</p>
-<ol>
-<li>A Kubernetes <a href="https://kubernetes.io/docs/concepts/configuration/configmap/">ConfigMap</a> with a basic Quilkin
-static configuration.</li>
-<li>An Agones <a href="https://agones.dev/site/docs/reference/fleet/">Fleet specification</a> with Quilkin running as a sidecar
-to Xonotic, such that it can process all the UDP traffic and pass it to the Xonotic dedicated game server.</li>
-</ol>
-<p>Now you can run <code>kubectl get gameservers</code> until all your Agones <code>GameServers</code> are marked as <code>Ready</code> like so:</p>
+<p>Each <code>GameServer</code> pod runs two containers:</p>
+<ul>
+<li><code>xonotic</code>, listening on port 26000.</li>
+<li><code>quilkin</code>, started with
+<code>--service.udp --service.udp.port=26001 --provider.static.endpoints=127.0.0.1:26000</code>.
+Agones exposes port 26001, so all player traffic goes through Quilkin.</li>
+</ul>
+<p>Wait until the <code>GameServers</code> are <code>Ready</code>:</p>
 <pre><code class="language-shell">$ kubectl get gameservers
 NAME                          STATE   ADDRESS         PORT   NODE                                    AGE
 xonotic-sidecar-htc2x-84mzm   Ready   34.94.107.201   7533   gke-agones-default-pool-0f7d8adc-7w3c   7m25s
 xonotic-sidecar-htc2x-sdp4k   Ready   34.94.107.201   7599   gke-agones-default-pool-0f7d8adc-7w3c   7m25s
 </code></pre>
-<h2 id="2-play-xonotic"><a class="header" href="#2-play-xonotic">2. Play Xonotic!</a></h2>
-<p>Usually with Agones you would
-<a href="https://agones.dev/site/docs/getting-started/create-fleet/#4-allocate-a-game-server-from-the-fleet">Allocate</a> a
-<code>GameServer</code>, but we’ll skip this step for this example.</p>
-<p>Choose one of the listed <code>GameServer</code>s from the previous step, and connect to the IP and port of the Xonotic
-server via the “Multiplayer &gt; Address” field in the Xonotic client in the format of {IP}:{PORT}.</p>
+<h2 id="2-play"><a class="header" href="#2-play">2. Play</a></h2>
+<p>In the Xonotic client, open “Multiplayer &gt; Address” and connect to the <code>ADDRESS</code>
+and <code>PORT</code> of one of the <code>GameServers</code>, in the form <code>{IP}:{PORT}</code>.</p>
 <p><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="xonotic-address-v6.png" alt="xonotic-address.png"><span class="img-wrapper"><img src="xonotic-address-v6.png" alt="xonotic-address.png"></span></label></p>
-<p>You should now be playing a game of Xonotic against 4 bots!</p>
-<h2 id="3-check-out-the-metrics"><a class="header" href="#3-check-out-the-metrics">3. Check out the metrics</a></h2>
-<p>Let’s take a look at some metrics that Quilkin outputs.</p>
-<p>Grab the name of the GameServer you connected to before, and replace the <code>${gameserver}</code> value below, and run the
-command. This will forward the <a href="../admin.html">admin</a> interface to localhost.</p>
+<h2 id="3-look-at-the-metrics"><a class="header" href="#3-look-at-the-metrics">3. Look at the metrics</a></h2>
+<p>Forward the <a href="../admin.html">admin port</a> of the game server you connected to:</p>
 <pre><code class="language-shell">kubectl port-forward ${gameserver} 8000
 </code></pre>
-<p>Then open a browser to <a href="http://localhost:9091/metrics">http://localhost:8000/metrics</a> to see the
-<a href="https://prometheus.io/">Prometheus</a> metrics that Quilkin exports.</p>
-<h2 id="5-cleanup"><a class="header" href="#5-cleanup">5. Cleanup</a></h2>
-<p>Run the following to delete the Fleet and the accompanying ConfigMap:</p>
-<pre><code class="language-shell">kubectl delete -f  https://raw.githubusercontent.com/EmbarkStudios/quilkin/main/examples/agones-xonotic-sidecar/sidecar.yaml
+<p>Open <a href="http://localhost:8000/metrics">http://localhost:8000/metrics</a> to see the <a href="../metrics.html">metrics</a> Quilkin
+exports.</p>
+<h2 id="4-clean-up"><a class="header" href="#4-clean-up">4. Clean up</a></h2>
+<pre><code class="language-shell">kubectl delete -f https://raw.githubusercontent.com/EmbarkStudios/quilkin/main/examples/agones-xonotic-sidecar/sidecar.yaml
 </code></pre>
-<h2 id="6-play-xonotic-through-quilkin"><a class="header" href="#6-play-xonotic-through-quilkin">6. Play Xonotic, through Quilkin</a></h2>
-<p>Note: compression has been removed.</p>
-<p>What we will do in this step, is run Quilkin locally as a client-side proxy to compress the UDP data before it is
-sent up to our Xonotic servers that are expecting compressed data.</p>
-<p>First, grab a copy of the Quilkin configuration
-<a href="https://github.com/EmbarkStudios/quilkin/blob/main/examples/agones-xonotic-sidecar/sidecar-compress.yaml">client-compress.yaml</a>
-locally. This has the Compress filter already configured, but we need to fill in the address to connect to.</p>
-<blockquote>
-<p>Rather than editing a file, this could also be sent through the <a href="../../services/xds.html">xDS API</a>, but it is easier to
-demonstrate this functionality through a static configuration.</p>
-</blockquote>
-<p>Instead of connecting Xonotic directly, take the IP and port from one of the Agones hosted <code>GameServer</code> records, and
-replace the <code>${GAMESERVER_IP}</code> and <code>${GAMESERVER_PORT}</code> values in your copy of <code>client-compress.yaml</code>.</p>
-<p>Run this configuration locally as:</p>
-<pre><code class="language-shell">quilkin -c ./client-compress.yaml proxy
-</code></pre>
-<p>Now we can connect to the local client proxy on “127.0.0.1:7777” via the “Multiplayer &gt; Address” field in the
-Xonotic client, and Quilkin will take care of compressing the data for you without having to change the game
-client!</p>
-<p>Congratulations! You are now using Quilkin to manipulate the game client to server connection, without having to
-edit either!</p>
-<h2 id="7-cleanup"><a class="header" href="#7-cleanup">7. Cleanup</a></h2>
-<p>Run the following to delete the Fleet and the accompanying ConfigMap:</p>
-<pre><code class="language-shell">kubectl delete -f https://raw.githubusercontent.com/EmbarkStudios/quilkin/main/examples/agones-xonotic-sidecar/sidecar-compress.yaml
-</code></pre>
-<h2 id="whats-next"><a class="header" href="#whats-next">What’s Next?</a></h2>
-<ul>
-<li>Have a look at the <a href="https://github.com/EmbarkStudios/quilkin/blob/main/examples">examples</a> folder for configuration and usage examples.</li>
-</ul>
 
                     </main>
 
@@ -264,7 +222,7 @@ edit either!</p>
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../../deployment/quickstarts/agones-xonotic-xds.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../../services/udp.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -278,7 +236,7 @@ edit either!</p>
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../../deployment/quickstarts/agones-xonotic-xds.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../../services/udp.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

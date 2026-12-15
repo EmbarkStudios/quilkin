@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7b17f11c.js";
+            window.path_to_searchindex_js = "../searchindex-3800ecd3.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-270f104f.js"></script>
+        <script src="../toc-cf87381f.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -175,77 +175,57 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="http-provider"><a class="header" href="#http-provider">HTTP Provider</a></h1>
-<p>The HTTP provider exposes a REST API that allows game server endpoints and the active
-<a href="../filters.html">filter chain</a> to be managed over plain HTTP. It is useful when you want to
-drive Quilkin’s configuration from an external system — such as a matchmaker, a fleet
-manager, or a test harness — without deploying Kubernetes or a shared database.</p>
-<p>By default the server listens on port <code>9000</code>:</p>
-<pre><code class="language-sh">quilkin --provider.http
+<p>The HTTP provider serves a REST API to manage endpoints and the
+<a href="../filters.html">filter chain</a> at runtime, for example from a matchmaker or a
+test harness.</p>
+<pre><code class="language-sh">quilkin --service.udp --provider.http
 </code></pre>
-<p>A custom address can be specified with <code>--provider.http.address</code>:</p>
-<pre><code class="language-sh">quilkin --provider.http --provider.http.address 0.0.0.0:9000
-</code></pre>
-<h2 id="endpoints-api"><a class="header" href="#endpoints-api">Endpoints API</a></h2>
-<p>Quilkin routes incoming UDP packets to one or more <a href="../services/udp.html#endpoints">endpoints</a>. The HTTP
-provider lets you add, replace, and remove endpoints at runtime.</p>
+<p>It listens on <code>[::]:9000</code> by default. Set another address with
+<code>--provider.http.address</code>.</p>
+<p>Changes apply immediately and are not saved. After a restart the configuration
+is empty.</p>
+<h2 id="endpoints"><a class="header" href="#endpoints">Endpoints</a></h2>
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>Method</th><th>Path</th><th>Description</th></tr>
+<tr><th>Method</th><th>Path</th><th>Body</th><th>Description</th></tr>
 </thead>
 <tbody>
-<tr><td><code>GET</code></td><td><code>/endpoints</code></td><td>List all current endpoints</td></tr>
-<tr><td><code>POST</code></td><td><code>/endpoints</code></td><td>Upsert an endpoint (add or replace by address)</td></tr>
-<tr><td><code>DELETE</code></td><td><code>/endpoints</code></td><td>Remove all endpoints</td></tr>
-<tr><td><code>DELETE</code></td><td><code>/endpoints/{address}</code></td><td>Remove the endpoint at <code>{address}</code></td></tr>
+<tr><td><code>GET</code></td><td><code>/endpoints</code></td><td></td><td>List all endpoints</td></tr>
+<tr><td><code>POST</code></td><td><code>/endpoints</code></td><td>endpoint</td><td>Add an endpoint, or replace one with the same address</td></tr>
+<tr><td><code>POST</code></td><td><code>/endpoints/bulk</code></td><td>array of endpoints</td><td>Add or replace several endpoints</td></tr>
+<tr><td><code>PUT</code></td><td><code>/endpoints</code></td><td>array of endpoints</td><td>Replace all endpoints</td></tr>
+<tr><td><code>DELETE</code></td><td><code>/endpoints</code></td><td></td><td>Remove all endpoints</td></tr>
+<tr><td><code>DELETE</code></td><td><code>/endpoints/{address}</code></td><td></td><td>Remove the endpoint at <code>{address}</code></td></tr>
 </tbody>
 </table>
 </div>
-<p>Endpoints are represented as JSON objects with an <code>address</code> field and an optional
-<code>metadata</code> field containing <a href="../services/udp.html#specialist-endpoint-metadata">access tokens</a>:</p>
-<pre><code class="language-json">{
-  "address": "203.0.113.1:7777",
-  "metadata": {
-    "quilkin.dev": {
-      "tokens": ["MXg3aWp5Ng=="]
-    }
-  }
-}
+<p>An endpoint is a JSON object with an <code>address</code> and optional <code>metadata</code>. See
+<a href="../services/udp.html#endpoints">Endpoints</a> for the <code>tokens</code> field.</p>
+<pre><code class="language-sh">curl -X POST http://localhost:9000/endpoints \
+  -H 'Content-Type: application/json' \
+  -d '{"address":"203.0.113.1:7777","metadata":{"quilkin.dev":{"tokens":["MXg3aWp5Ng=="]}}}'
 </code></pre>
-<p><code>POST /endpoints</code> performs an <strong>upsert</strong>: if an endpoint with the same address already
-exists its metadata is replaced; otherwise a new endpoint is added.</p>
-<p>To remove a single endpoint, include its address in the path:</p>
-<pre><code class="language-sh">curl -X DELETE http://localhost:9000/endpoints/203.0.113.1:7777
-</code></pre>
-<h2 id="filter-chain-api"><a class="header" href="#filter-chain-api">Filter Chain API</a></h2>
-<p>The filter chain determines how packets are processed before they are forwarded to an
-endpoint. See <a href="../filters.html">Filters</a> for the full list of available filters and their
-configuration options.</p>
+<h2 id="filter-chain"><a class="header" href="#filter-chain">Filter chain</a></h2>
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>Method</th><th>Path</th><th>Description</th></tr>
+<tr><th>Method</th><th>Path</th><th>Body</th><th>Description</th></tr>
 </thead>
 <tbody>
-<tr><td><code>GET</code></td><td><code>/filterchain</code></td><td>Get the current filter chain</td></tr>
-<tr><td><code>PUT</code></td><td><code>/filterchain</code></td><td>Replace the filter chain</td></tr>
-<tr><td><code>DELETE</code></td><td><code>/filterchain</code></td><td>Reset the filter chain to empty</td></tr>
+<tr><td><code>GET</code></td><td><code>/filterchain</code></td><td></td><td>Get the filter chain</td></tr>
+<tr><td><code>PUT</code></td><td><code>/filterchain</code></td><td>array of filters</td><td>Replace the filter chain</td></tr>
+<tr><td><code>DELETE</code></td><td><code>/filterchain</code></td><td></td><td>Set an empty filter chain</td></tr>
 </tbody>
 </table>
 </div>
-<p>The filter chain is expressed in the same JSON/YAML format used by the
+<p>Filters use the same format as the <code>filters</code> list of the
 <a href="../deployment/configuration.html">configuration file</a>:</p>
 <pre><code class="language-sh">curl -X PUT http://localhost:9000/filterchain \
   -H 'Content-Type: application/json' \
-  -d '[{"name":"quilkin.filters.debug.v1alpha1.Debug","config":{"id":"http-provider"}}]'
+  -d '[{"name":"quilkin.filters.capture.v1alpha1.Capture","config":{"suffix":{"size":3,"remove":true}}},
+       {"name":"quilkin.filters.token_router.v1alpha1.TokenRouter"}]'
 </code></pre>
-<p><code>DELETE /filterchain</code> resets the chain to empty — packets are forwarded without
-any processing.</p>
-<blockquote>
-<p>Changes made through the HTTP provider are applied immediately and affect all
-in-flight configuration readers. They are not persisted to disk; if Quilkin
-restarts the provider starts with an empty configuration again.</p>
-</blockquote>
 
                     </main>
 
@@ -255,7 +235,7 @@ restarts the provider starts with an empty configuration again.</p>
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../filters.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../providers/agones.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -269,7 +249,7 @@ restarts the provider starts with an empty configuration again.</p>
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../filters.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../providers/agones.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>

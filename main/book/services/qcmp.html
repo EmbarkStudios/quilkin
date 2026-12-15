@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-7b17f11c.js";
+            window.path_to_searchindex_js = "../searchindex-3800ecd3.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-270f104f.js"></script>
+        <script src="../toc-cf87381f.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -178,26 +178,24 @@
 <div class="table-wrapper">
 <table>
 <thead>
-<tr><th>services</th><th>ports</th><th>Protocol</th></tr>
+<tr><th>Flag</th><th>Default port</th><th>Protocol</th></tr>
 </thead>
 <tbody>
-<tr><td>QCMP</td><td>7600</td><td>UDP AND TCP (IPv4 OR IPv6)</td></tr>
+<tr><td><code>--service.qcmp</code></td><td>7600</td><td>UDP</td></tr>
+<tr><td><code>--service.phoenix</code></td><td>7600</td><td>HTTP (TCP)</td></tr>
 </tbody>
 </table>
 </div>
-<p>In addition to the TCP based administration API, Quilkin provides a meta API
-over UDP and TCP. The purpose of this API is to provide meta operations that can
-be used by untrusted clients. Currently the API is focuses on providing pings
-for latency measurement but that may change overtime as new features are added.</p>
+<p>QCMP is a UDP protocol for measuring latency to a Quilkin instance. Like ICMP,
+it answers any client, so it is safe to expose to game clients. Replies are
+rate limited per source address with <code>--service.qcmp.rate-limit</code> (default 256
+per second).</p>
 <h2 id="ping"><a class="header" href="#ping">Ping</a></h2>
-<p>The main functionality currently in QCMP is pinging, measuring the latency from
-one service to another over UDP. You can also measure the distance locally using
-the <code>quilkin qcmp ping</code> command.</p>
-<pre><code>quilkin qcmp ping 127.0.0.1:7600
+<p>Measure the latency to a QCMP service from the command line:</p>
+<pre><code class="language-shell">quilkin qcmp ping 127.0.0.1:7600
 </code></pre>
-<h2 id="protocol-data-unit"><a class="header" href="#protocol-data-unit">Protocol Data Unit</a></h2>
-<p>The following is a <a href="https://kaitai.io/">Kaitai Struct</a> configuration of the protocol data unit
-accepted by Quilkin proxies.</p>
+<h2 id="protocol-data-unit"><a class="header" href="#protocol-data-unit">Protocol data unit</a></h2>
+<p>The packet format, as a <a href="https://kaitai.io/">Kaitai Struct</a> definition:</p>
 <pre><code class="language-yaml">meta:
   id: quilkin_packet
   endian: be
@@ -221,9 +219,8 @@ seq:
 types:
   ping_packet:
     doc: |
-        Sent by a client to a proxy containing the time when the client sent the
-        packet along with a unique nonce. The timestamp should be a UTC unix
-        timestamp in **nanoseconds**.
+        Sent by a client. Contains a nonce and the time the client sent the
+        packet, as a UTC unix timestamp in nanoseconds.
     seq:
       - id: nonce
         type: u1
@@ -232,9 +229,9 @@ types:
 
   ping_reply_packet:
     doc: |
-        A reply from a proxy containing the ping's nonce, the client sent time,
-        the server's receive time, and the server's sent time. The timestamps
-        should be UTC unix timestamps in **nanoseconds**.
+        Sent by Quilkin. Contains the ping's nonce, the client sent time, and
+        the server's receive and send times, as UTC unix timestamps in
+        nanoseconds.
     seq:
       - id: nonce
         type: u1
@@ -245,128 +242,59 @@ types:
       - id: server_sent_timestamp
         type: u8
 </code></pre>
-<h2 id="datacenter-latency"><a class="header" href="#datacenter-latency">Datacenter Latency</a></h2>
-<p>In addition to being able to ping Quilkin to get the latency between the client
-and proxy. In order to allow clients to send information to services like a
-matchmaker about which datacentre they are closest to, Quilkin also includes
-the ability to get a proxy’s latency to each of its connected datacentres.</p>
-<blockquote>
-<p>Note: This requires a multi-cluster relay setup, as when you set up proxies
-in the same cluster as gameservers, this measurement is redundant.</p>
-</blockquote>
-<p>All that is required to set this up is to provide an ICAO code to the agent in
-the gameserver cluster. (E.g. through the environment variable <code>ICAO_CODE</code>).
-No further setup is required. <strong>You can use duplicate ICAO codes</strong>, Quilkin will
-choose the best result amongst the duplicates to return. Quilkin assumes that
-multiple of the same ICAO code refer to the same phyiscal datacentre, so latency
-between them should negible.</p>
-<blockquote>
-<p>Why ICAO? ICAO is an international standard for airport codes, airport codes
-are an easy human readable code that makes it easy to use geo-visualisations
-in tools like Grafana, and easily allows grouping. IATA codes only cover
-major airports, ICAO codes cover practically every airport making them easy to
-more accurately represent the location of any datacentre.</p>
-</blockquote>
-<h3 id="api-and-schema"><a class="header" href="#api-and-schema">API And Schema</a></h3>
-<p>Currently the datacentre latency can be retrieved by sending a <code>GET /</code> HTTP
-request to the QCMP port.</p>
-<p>The returned data is a JSON object with each key being the ICAO code for the
-datacentre, and the value being the latency in nanoseconds.</p>
-<h3 id="network-coordinates"><a class="header" href="#network-coordinates">Network coordinates</a></h3>
-<p><code>GET /network-coordinates</code> returns each datacentre’s coordinate, keyed by ICAO
+<h2 id="datacenter-latency-phoenix"><a class="header" href="#datacenter-latency-phoenix">Datacenter latency (phoenix)</a></h2>
+<p>The phoenix service measures this instance’s latency to each known datacenter
+with QCMP, and serves the results over HTTP. A client or matchmaker can use it
+to find the datacenter closest to a player.</p>
+<p>Each datacenter is identified by an <a href="https://en.wikipedia.org/wiki/ICAO_airport_code">ICAO</a>
+airport code, set per instance with <code>--locality.icao</code>. Datacenters with the
+same code are treated as one location. The list of datacenters comes from the
+control plane; without it, the phoenix service does not start.</p>
+<ul>
+<li>
+<p><code>GET /</code> returns a JSON object of ICAO code to latency in nanoseconds.</p>
+</li>
+<li>
+<p><code>GET /network-coordinates</code> returns each datacenter’s coordinate, keyed by ICAO
 code: <code>incoming</code> for the path towards it, <code>outgoing</code> for the path back.</p>
-<p>The <code>X-Api-Version</code> header, a <code>YYYY-MM-DD</code> date, selects the shape. On or after
-<code>2026-10-15</code>, one array per direction with an element per dimension:</p>
+<p>The <code>X-Api-Version</code> header, a <code>YYYY-MM-DD</code> date, selects the format. From
+<code>2026-10-15</code>, each direction is an array with one element per dimension:</p>
 <pre><code class="language-json">{ "ESSA": { "incoming": [1250000.0], "outgoing": [1310000.0] } }
 </code></pre>
-<p>Otherwise each direction is that array’s Euclidean norm, which is the element
-itself while the space has one dimension:</p>
+<p>Otherwise each direction is that array’s Euclidean norm:</p>
 <pre><code class="language-json">{ "ESSA": { "incoming": 1250000.0, "outgoing": 1310000.0 } }
 </code></pre>
+</li>
+</ul>
 <h2 id="metrics"><a class="header" href="#metrics">Metrics</a></h2>
 <ul>
-<li>
-<p><code>quilkin_phoenix_requests</code></p>
-<p>The amount of phoenix (latency) requests</p>
-</li>
-<li>
-<p><code>quilkin_phoenix_task_closed</code></p>
-<p>Whether the phoenix latency measurement task has shutdown</p>
-</li>
-<li>
-<p><code>quilkin_phoenix_server_errors</code></p>
-<p>The amount of errors attempting to spawn the phoenix HTTP server</p>
-</li>
-<li>
-<p><code>quilkin_phoenix_measurement_seconds{icao, direction}</code> (Histogram)</p>
-<p>The distribution of accepted latency measurements per datacentre.</p>
-<ul>
-<li>The <code>direction</code> label is the leg of the round trip: <code>incoming</code> is proxy to
-datacentre, <code>outgoing</code> is datacentre back to proxy.</li>
-</ul>
-</li>
-<li>
-<p><code>quilkin_phoenix_measurement_errors_total{icao}</code> (Counter)</p>
-<p>The total number of measurements that yielded no usable value, whether the peer
-failed to answer or answered implausibly. Each one raises the node’s error
-estimate, making it less likely to be picked.</p>
-</li>
-<li>
-<p><code>quilkin_phoenix_measurements_rejected_total{icao, direction, reason}</code> (Counter)</p>
-<p>The total number of measurements discarded because the reply’s timestamps don’t
-describe a network path. Implausible measurements are discarded rather than
-clamped, as one corrupts the histogram’s <code>_sum</code> permanently and wrecks the
-coordinate solve.</p>
-<p>This is the subset of <code>quilkin_phoenix_measurement_errors_total</code> the peer did
-answer, so a wrong clock is distinguishable from an unreachable datacentre.</p>
-<ul>
-<li>The <code>reason</code> label is a closed set:
-<ul>
-<li><code>negative</code>: the leg came out below zero, ie the timestamp it derives from is ahead of the clock that read it.</li>
-<li><code>too_large</code>: the leg came out longer than any network path produces, ie a zero or badly skewed peer timestamp.</li>
-</ul>
-</li>
-<li>The <code>direction</code> label is the leg that failed, named as in
-<code>quilkin_phoenix_measurement_seconds</code>. Both legs cross the two clocks, so
-skew pushes one out of range and the other towards zero; only the failing
-leg is counted, so the counter equals the measurements discarded.</li>
-</ul>
-<p>Clock skew shows up as a single <code>icao</code>, which is what separates it from a
-network problem:</p>
-<pre><code class="language-promql">sum by (icao) (rate(quilkin_phoenix_measurements_rejected_total[5m]))
-</code></pre>
-</li>
-<li>
-<p><code>quilkin_service_qcmp_active</code></p>
-<p>Whether the QCMP service is currently running, either 1 for running or 0 for not.</p>
-</li>
-<li>
-<p><code>quilkin_service_qcmp_bytes_total{kind, asn, ip_prefix}</code></p>
-<p>Total number of bytes processed through QCMP. <code>kind</code> is either <code>valid</code>, <code>invalid</code>, or <code>unsupported</code>.</p>
-</li>
-<li>
-<p><code>quilkin_service_qcmp_errors_total{asn, ip_prefix}</code></p>
-<p>Total number of errors QCMP has encountered.</p>
-</li>
-<li>
-<p><code>quilkin_service_qcmp_packets_total{kind, asn, ip_prefix}</code></p>
-<p>Total number of packets processed through QCMP. <code>kind</code> is either <code>valid</code>, <code>invalid</code>, or <code>unsupported</code>.</p>
-</li>
-<li>
-<p><code>quilkin_service_qcmp_ingress_latency_seconds{asn, ip_prefix}</code></p>
-<p>The time from when the client created the packet, to when QCMP received it.</p>
-</li>
+<li><code>quilkin_service_qcmp_active</code> (Gauge): 1 when the QCMP service is running.</li>
+<li><code>quilkin_service_qcmp_packets_total{kind}</code> (Counter): packets processed.
+<code>kind</code> is <code>valid</code>, <code>invalid</code> or <code>unsupported</code>.</li>
+<li><code>quilkin_service_qcmp_bytes_total{kind}</code> (Counter): bytes processed, with the
+same <code>kind</code> label.</li>
+<li><code>quilkin_service_qcmp_errors_total{reason}</code> (Counter): errors.</li>
+<li><code>quilkin_phoenix_measurement_seconds{icao, direction}</code> (Histogram): accepted
+latency measurements per datacenter. <code>direction</code> is <code>incoming</code> (proxy to
+datacenter) or <code>outgoing</code> (datacenter to proxy).</li>
+<li><code>quilkin_phoenix_measurement_errors_total{icao}</code> (Counter): measurements that
+gave no usable value, because the peer did not answer or answered with
+impossible timestamps.</li>
+<li><code>quilkin_phoenix_measurements_rejected_total{icao, direction, reason}</code>
+(Counter): the subset of errors where the peer answered but the timestamps
+were impossible. <code>reason</code> is <code>negative</code> or <code>too_large</code>. A rise for a single
+<code>icao</code> usually means clock skew on that datacenter, not a network problem.</li>
 </ul>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../deployment/quickstarts/agones-xonotic-relay.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../services/udp.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
-                            <a rel="next prefetch" href="../services/udp.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                            <a rel="next prefetch" href="../providers/filesystem.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                             </a>
 
@@ -376,11 +304,11 @@ network problem:</p>
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../deployment/quickstarts/agones-xonotic-relay.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../services/udp.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 
-                    <a rel="next prefetch" href="../services/udp.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                    <a rel="next prefetch" href="../providers/filesystem.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
                     </a>
             </nav>
