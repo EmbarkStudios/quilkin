@@ -1,61 +1,35 @@
 # Capture
 
-The `Capture` filter's job is to find a series of bytes within a packet, and capture it into
-[Filter Dynamic Metadata][filter-dynamic-metadata], so that it can be utilised by filters further
-down the chain.
-
-This is often used as a way of retrieving authentication tokens from a packet, and used in combination with
-[Concatenate](concatenate.md) and
-[TokenRouter](token_router.md) filter to provide common packet routing utilities.
-
-## Capture strategies
-
-There are multiple strategies for capturing bytes from the packet.
-
-### Suffix
-Captures bytes from the end of the packet.
-
-### Prefix
-Captures bytes from the start of the packet.
-
-### Regex
-Captures bytes using a regular expression. Unlike other capture strategies,
-the regular expression can return one or many values if there are
-multiple matches.
-
-### QUIC Destination Connection ID
-Captures DCID from [QUIC][quic-protocol] conforming packets.
-
-
-## Filter name
 ```text
 quilkin.filters.capture.v1alpha1.Capture
 ```
 
-## Configuration Examples
-```rust
-# let yaml = "
-version: v1alpha1
+Copies bytes from the packet into [dynamic metadata](../filters.md#dynamic-metadata),
+usually a routing token for [TokenRouter](token_router.md). If nothing is
+captured, the packet is dropped.
+
+## Configuration
+
+```yaml
 filters:
   - name: quilkin.filters.capture.v1alpha1.Capture
     config:
-      metadataKey: myapp.com/myownkey
-      prefix:
+      metadataKey: myapp.com/token # Optional, default quilkin.dev/capture
+      suffix:
         size: 3
-        remove: false
-clusters:
-  - endpoints:
-      - address: 127.0.0.1:7001
-# ";
-# let config = quilkin::config::Config::from_reader(yaml.as_bytes()).unwrap();
-# assert_eq!(config.filters.load().len(), 1);
+        remove: true
 ```
 
-## Configuration Options ([Rust Doc](../../../api/quilkin/filters/capture/struct.Config.html))
+Set exactly one strategy:
 
-```yaml
-{{#include ../../../target/quilkin.filters.capture.v1alpha1.yaml}}
-```
+| Strategy   | Fields                      | Captures                                          |
+|------------|-----------------------------|---------------------------------------------------|
+| `prefix`   | `size`, `remove` (optional) | `size` bytes at the start of the packet           |
+| `suffix`   | `size`, `remove` (optional) | `size` bytes at the end of the packet             |
+| `regex`    | `pattern`                   | The matches of a regular expression               |
+| `quicDcid` | `size`                      | The destination connection ID of a [QUIC](https://datatracker.ietf.org/doc/html/rfc9000) packet |
 
-[filter-dynamic-metadata]: ../filters.md#filter-dynamic-metadata
-[quic-protocol]: https://datatracker.ietf.org/doc/html/rfc9000
+With `remove: true`, the captured bytes are removed from the packet before it is
+forwarded.
+
+The filter also sets `<metadataKey>/is_present` to `true` or `false`.

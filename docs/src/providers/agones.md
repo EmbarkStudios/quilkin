@@ -1,76 +1,60 @@
 # Agones Provider
 
-The [Agones] Provider is built to simplify Quilkin integration with Agones
-game server hosting on top of [Kubernetes](https://kubernetes.io).
+The Agones provider reads configuration from the Kubernetes cluster that Quilkin
+runs in. It has two parts, which are usually enabled together:
 
-This provider watches for changes in Agones
-[`GameServer` resources](https://agones.dev/site/docs/getting-started/create-gameserver/) in a cluster, and
-utilises that information to provide [Endpoint][Endpoints] information to connected Quilkin proxies.
+* `--provider.k8s.agones` watches [Agones](https://agones.dev) `GameServer`
+  resources and turns them into endpoints.
+* `--provider.k8s` watches a `ConfigMap` for the filter chain.
 
-> Currently, the Agones provider can only discover resources within the cluster it is running in.
+```sh
+quilkin --service.udp --provider.k8s --provider.k8s.agones
+```
 
-## Endpoint Configuration
+Quilkin uses the default kubeconfig or in-cluster credentials. Its service
+account needs `get`, `list` and `watch` permissions on `gameservers`
+(`agones.dev`) and `configmaps`.
 
-This provider watches the Kubernetes clusters for `Allocated`
-[Agones GameServers](https://agones.dev/site/docs/reference/gameserver/#gameserver-state-diagram)
-and exposes their IP address and Port as [Endpoints] to any connected Quilkin proxies.
+## Endpoints
 
-> Since an Agones GameServer can have multiple ports exposed, if multiple ports are in
-> use, the server will pick the first port in the port list.
+Each `Allocated` `GameServer` becomes an endpoint, using its address and the
+first port in its port list. `GameServers` in other states are not endpoints.
 
-By default the Agones xDS provider will look in the `default` namespace for any `GameServer` resources, but it can be
-configured via the `--gameservers-namespace` argument.
-
-### Access Tokens
-
-The set of [access tokens](../../proxy.md#specialist-endpoint-metadata) for the associated Endpoint can be
-set by adding a comma separated standard base64 encoded strings. This must be added under an annotation
-`quilkin.dev/tokens` in the
-[GameServer](https://agones.dev/site/docs/reference/agones_crd_api_reference/#agones.dev/v1.GameServer)'s metadata.
-
-For example:
+Routing tokens are read from the `quilkin.dev/tokens` annotation, as a comma
+separated list of base64 strings. Set it at
+[allocation time](https://agones.dev/site/docs/reference/gameserverallocation/):
 
 ```yaml
 annotations:
-   # Sets two tokens for the corresponding endpoint with values 1x7ijy6 and 8gj3v2i respectively.
-   quilkin.dev/tokens: MXg3aWp5Ng==,OGdqM3YyaQ==
+  # Two tokens, 1x7ijy6 and 8gj3v2i
+  quilkin.dev/tokens: MXg3aWp5Ng==,OGdqM3YyaQ==
 ```
 
-## Filter Configuration
+`GameServers` are watched in the `default` namespace. Set others with
+`--provider.k8s.agones.namespaces` (comma separated).
 
-The Agones provider watches for a singular [`ConfigMap`](https://kubernetes.io/docs/concepts/configuration/configmap/) 
-that has the label of `quilkin.dev/configmap: "true"`, and any changes that happen to it, and use its contents to 
-send [Filter] configuration to any connected Quilkin proxies.
+## Filter chain
 
-The `ConfigMap` contents should be a valid Quilkin [file configuration][configuration], but with no 
-Endpoint data.
-
-For example:
+Quilkin watches for a `ConfigMap` with the label `quilkin.dev/configmap: "true"`
+in the namespace set by `--provider.k8s.namespace` (default `default`). The
+`quilkin.yaml` key holds a [configuration file](../deployment/configuration.md);
+only its `filters` are used.
 
 ```yaml
-{{#include ../../../examples/agones-xonotic-xds/xds-control-plane.yaml:config-map}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: quilkin-filter-config
+  labels:
+    quilkin.dev/configmap: "true"
+data:
+  quilkin.yaml: |
+    version: v1alpha1
+    filters:
+      - name: quilkin.filters.capture.v1alpha1.Capture
+        config:
+          suffix:
+            size: 3
+            remove: true
+      - name: quilkin.filters.token_router.v1alpha1.TokenRouter
 ```
-
-By default the Agones xDS provider will look in the `default` namespace for this `ConfigMap`, but it can be
-configured via the `--config-namespace` argument.
-
-## Usage
-
-As an example, the following runs quilkin against a cluster (using default
-kubeconfig authentication) in the `default` namespace.
-
-```sh
-quilkin --provider.k8s.agones --provider.k8s.agones.namespace=default
-```
-
-For a full referenmce of deploying this provider in a Kubernetes cluster, with appropriate [Deployments], [Services],
-and [RBAC] Rules, there is an [Agones, xDS and Xonotic example][example].
-
-[Agones]: https://agones.dev
-[Endpoints]: ../../proxy.md#endpoints
-[Deployments]: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
-[Services]: https://kubernetes.io/docs/concepts/services-networking/service/
-[RBAC]: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
-[example]: https://github.com/EmbarkStudios/quilkin/tree/{{GITHUB_REF_NAME}}/examples/agones-xonotic-xds
-[Filter]: ../../../services/proxy/filters.md
-[configuration]: ../../../services/proxy/configuration.md
