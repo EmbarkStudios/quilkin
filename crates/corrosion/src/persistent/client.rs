@@ -391,6 +391,16 @@ impl MutationClient {
         Ok(responses)
     }
 
+    /// Resolves when the connection closes, from either side.
+    ///
+    /// Owns the connection, so it can outlive `self`.
+    pub fn closed(&self) -> impl std::future::Future<Output = ()> + Send + 'static {
+        let conn = self.inner.conn.clone();
+        async move {
+            conn.closed().await;
+        }
+    }
+
     pub async fn shutdown(self) {
         drop(self.tx);
         if let Ok(Err(error)) = self.write_task.await {

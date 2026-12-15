@@ -97,3 +97,36 @@ fn version1_proto() {
         ));
     }
 }
+
+/// Peers predating resume points still interoperate. The former `f` field is
+/// ignored, and a response without `s` starts with a snapshot.
+#[test]
+fn resume_fields_default_when_absent() {
+    use corrosion::{
+        persistent::proto::v1,
+        pubsub::{ResumePoint, StreamStart, SubParamsv1},
+    };
+
+    let params: SubParamsv1 = serde_json::from_str(r#"{"q":"SELECT 1","f":7}"#).unwrap();
+    assert_eq!(params.resume, None);
+
+    let response = |json| {
+        serde_json::from_str::<v1::SubscribeResponse>(json)
+            .unwrap()
+            .start
+    };
+    assert_eq!(
+        response(r#"{"i":"00000000-0000-0000-0000-000000000001","q":"h"}"#),
+        StreamStart::Snapshot
+    );
+    assert_eq!(
+        response(r#"{"i":"00000000-0000-0000-0000-000000000001","q":"h","s":"r"}"#),
+        StreamStart::Resumed
+    );
+
+    let mut params = SubParamsv1::new("SELECT 1");
+    params.resume = Some(ResumePoint::new(uuid::Uuid::from_u128(1), 7.into()));
+    let decoded: SubParamsv1 =
+        serde_json::from_str(&serde_json::to_string(&params).unwrap()).unwrap();
+    assert_eq!(decoded.resume, params.resume);
+}

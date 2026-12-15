@@ -29,7 +29,7 @@ pub(super) fn corrosion_mutate(
             hc,
             endpoints,
             state: ls,
-            rx,
+            rx: Some(rx),
             agent_info,
             qcmp: qcmp.subscribe(),
             icao: icao.subscribe(),
@@ -225,7 +225,9 @@ pub struct Pusher {
     hc: HealthCheck,
     endpoints: CorrosionAddrs,
     state: Arc<LocalState>,
-    rx: mpsc::UnboundedReceiver<Mutation>,
+    /// `None` once the [`ServerMutator`] is dropped. The connection, and the
+    /// registration it holds, stays open.
+    rx: Option<mpsc::UnboundedReceiver<Mutation>>,
     qcmp: broadcast::Receiver<u16>,
     icao: broadcast::Receiver<IcaoCode>,
     agent_info: AgentInfo,
@@ -266,7 +268,12 @@ impl Pusher {
         // of the world if we've previously been connected to this server (or
         // one that had some or all of the same state), but for now it is much
         // simpler to send state of the world upon initial connection
-        while self.rx.try_recv().is_ok() {}
+        if let Some(rx) = &mut self.rx {
+            while rx.try_recv().is_ok() {}
+        }
+
+        let closed = client.closed();
+        tokio::pin!(closed);
 
         // Transmit the entirety of our current state
         let mut upserts = Vec::with_capacity(self.state.servers.len());
@@ -366,10 +373,15 @@ impl Pusher {
             tokio::select! {
                 biased;
 
-                change = self.rx.recv() => {
+                () = &mut closed => {
+                    tracing::warn!("lost connection to remote server");
+                    return;
+                }
+                change = next_mutation(&mut self.rx) => {
                     let Some(change) = change else {
                         tracing::info!("mutation channel closed");
-                        return;
+                        self.rx = None;
+                        continue;
                     };
 
                     accumulator.accumulate(&self.state, change);
@@ -418,6 +430,14 @@ impl Pusher {
                 }
             }
         }
+    }
+}
+
+/// The next mutation, pending forever without a receiver.
+async fn next_mutation(rx: &mut Option<mpsc::UnboundedReceiver<Mutation>>) -> Option<Mutation> {
+    match rx {
+        Some(rx) => rx.recv().await,
+        None => std::future::pending().await,
     }
 }
 

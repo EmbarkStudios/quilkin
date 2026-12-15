@@ -616,9 +616,20 @@ async fn applies_changes() {
         .await
         .unwrap();
 
-    let mut bss = pubsub::BufferingSubStream::new(sub, 0, std::time::Duration::from_millis(0));
+    /// A subscription stream and the local state it is applied to.
+    struct Subscriber {
+        bss: pubsub::BufferingSubStream,
+        local: quilkin::config::Watch<quilkin::net::ClusterMap>,
+        replica: ::corrosion::persistent::replica::Replica<quilkin::net::EndpointAddress>,
+    }
 
-    let local = quilkin::config::Watch::new(quilkin::net::ClusterMap::new());
+    let mut replica = ::corrosion::persistent::replica::Replica::default();
+    replica.start(sub.id, sub.start);
+    let mut subscriber = Subscriber {
+        bss: pubsub::BufferingSubStream::new(sub, 0, std::time::Duration::from_millis(0)),
+        local: quilkin::config::Watch::new(quilkin::net::ClusterMap::new()),
+        replica,
+    };
 
     async fn update_db(
         pusher: &mut Pusher,
@@ -646,48 +657,34 @@ async fn applies_changes() {
         }
     }
 
-    async fn apply_state(
-        bss: &mut pubsub::BufferingSubStream,
-        local: &quilkin::config::Watch<quilkin::net::ClusterMap>,
-        cid: &mut u64,
-    ) {
-        fn apply(
-            mut block: bytes::Bytes,
-            local: &quilkin::config::Watch<quilkin::net::ClusterMap>,
-        ) -> Option<u64> {
+    async fn apply_state(subscriber: &mut Subscriber) {
+        while let Ok(Some(mut block)) =
+            tokio::time::timeout(std::time::Duration::from_millis(100), subscriber.bss.next()).await
+        {
             let ss = pubsub::SubscriptionStream::length_prefixed(&mut block).unwrap();
-
             let mut subm = ::corrosion::persistent::SubMetrics {
                 total_events: 0,
                 failures: 0,
             };
-            let cm = local.write();
-            cm.corrosion_apply(ss, &mut subm).map(|change| change.0)
-        }
-
-        while let Ok(Some(block)) =
-            tokio::time::timeout(std::time::Duration::from_millis(100), bss.next()).await
-        {
-            if let Some(change) = apply(block, local) {
-                *cid = change;
-            }
+            let cm = subscriber.local.write();
+            let mut store = quilkin::providers::corrosion::ServerStore(cm.corrosion_writer());
+            subscriber.replica.apply(ss, &mut store, &mut subm);
         }
     }
 
     async fn end2end(
         pusher: &mut Pusher,
         db: &BroadcastingTransactor,
-        bss: &mut pubsub::BufferingSubStream,
-        local: &quilkin::config::Watch<quilkin::net::ClusterMap>,
-        cid: &mut u64,
+        subscriber: &mut Subscriber,
         mutation: impl FnOnce(&mut corrosion::ServerMutator),
     ) -> u64 {
         update_db(pusher, db, mutation).await;
-        apply_state(bss, local, cid).await;
+        apply_state(subscriber).await;
 
         assert_eq!(
             pusher.state.to_map(),
-            local
+            subscriber
+                .local
                 .read()
                 .get(&Some(quilkin::net::endpoint::Locality::new(
                     "corrosion",
@@ -698,15 +695,16 @@ async fn applies_changes() {
                 .to_map()
         );
 
-        *cid
+        subscriber
+            .replica
+            .resume_point()
+            .map_or(0, |point| point.change().0)
     }
-
-    let mut cid = 0;
 
     btx.connected(PEER, icao, PORT).await;
 
     // Initialize the set
-    end2end(&mut pusher, &btx, &mut bss, &local, &mut cid, |mutator| {
+    end2end(&mut pusher, &btx, &mut subscriber, |mutator| {
         for i in 0..N {
             mutator.upsert_server(
                 uuid::Uuid::from_u128(i as _),
@@ -721,7 +719,7 @@ async fn applies_changes() {
     .await;
 
     // Do an update of 1/2 and remove the rest
-    end2end(&mut pusher, &btx, &mut bss, &local, &mut cid, |mutator| {
+    end2end(&mut pusher, &btx, &mut subscriber, |mutator| {
         for i in 0..N {
             if i % 2 == 0 {
                 mutator.upsert_server(
@@ -740,7 +738,7 @@ async fn applies_changes() {
     .await;
 
     // Upsert the ones we removed
-    let expected = end2end(&mut pusher, &btx, &mut bss, &local, &mut cid, |mutator| {
+    let expected = end2end(&mut pusher, &btx, &mut subscriber, |mutator| {
         for i in 0..N {
             if i % 2 != 0 {
                 mutator.upsert_server(
@@ -760,7 +758,7 @@ async fn applies_changes() {
     btx.disconnected(PEER).await;
     assert_eq!(
         expected,
-        end2end(&mut pusher, &btx, &mut bss, &local, &mut cid, |_mutator| {}).await
+        end2end(&mut pusher, &btx, &mut subscriber, |_mutator| {}).await
     );
 
     // Redo all our upserts as if we reconnected, which should result in no
@@ -768,7 +766,7 @@ async fn applies_changes() {
     btx.connected(PEER, icao, PORT).await;
     assert_eq!(
         expected,
-        end2end(&mut pusher, &btx, &mut bss, &local, &mut cid, |mutator| {
+        end2end(&mut pusher, &btx, &mut subscriber, |mutator| {
             for i in 0..N {
                 mutator.upsert_server(
                     uuid::Uuid::from_u128(i as _),

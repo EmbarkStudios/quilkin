@@ -7,6 +7,7 @@ use tracing_futures::Instrument as _;
 mod pull;
 pub mod push;
 
+pub use pull::ServerStore;
 pub use push::ServerMutator;
 
 type CorrosionAddrs = Vec<crate::net::EndpointAddress>;
@@ -211,10 +212,10 @@ impl super::Providers {
 }
 
 use corrosion::{
-    api::{ChangeId, SqliteValue},
+    api::SqliteValue,
     db::read::FromSqlValue,
     persistent::client,
-    pubsub::{self, ResumePoint, StreamStart, SubParamsv1 as SubParams},
+    pubsub::{self, ResumePoint, SubParamsv1 as SubParams},
 };
 
 #[derive(Copy, Clone)]

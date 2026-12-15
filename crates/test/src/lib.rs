@@ -411,41 +411,138 @@ impl Pail {
         }
     }
 
+    /// Stops the services and providers, as if the process exited.
     async fn stop(&mut self) {
-        if let Self::Relay(rp) = self {
-            if let Some(task) = rp.task.take() {
-                let _ = rp.shutdown.send(());
-                let result = task.await.unwrap();
-                tracing::info!(result = ?result.1, "task finished");
-            }
-        } else {
-            unimplemented!();
+        let (task, providers, shutdown) = match self {
+            Self::Relay(p) => (p.task.take(), &mut p.provider_task, &p.shutdown),
+            Self::Agent(p) => (p.task.take(), &mut p.provider_task, &p.shutdown),
+            Self::Proxy(p) => (p.task.take(), &mut p.provider_task, &p.shutdown),
+            Self::Server(_) => unimplemented!(),
+        };
+
+        if let Some(task) = task {
+            let _ = shutdown.send(());
+            let result = task.await.unwrap();
+            tracing::info!(result = ?result.1, "task finished");
         }
+
+        providers.abort_all();
+        while providers.join_next().await.is_some() {}
     }
 
+    /// Starts a stopped relay on its previous ports, with a new config and
+    /// an empty corrosion database.
     async fn start(&mut self) {
-        if let Self::Relay(rp) = self {
-            if rp.task.is_some() {
-                panic!("relay still running");
-            }
-
-            let svc = quilkin::Service::default()
-                .xds()
-                .xds_port(rp.xds_port)
-                .mds()
-                .mds_port(rp.mds_port)
-                .grpc()
-                .corrosion_port(0)
-                .testing();
-            let (tx, rx) = quilkin::signal::channel();
-            let sh = quilkin::signal::ShutdownHandler::new(tx.clone(), rx);
-            let (task, ports) = svc.spawn_services(&rp.config, sh).await.unwrap();
-
-            rp.shutdown = tx;
-            rp.corrosion_port = ports.corrosion;
-            rp.task = Some(task);
-        } else {
+        let Self::Relay(rp) = self else {
             unimplemented!();
+        };
+        assert!(rp.task.is_none(), "relay still running");
+
+        let config_path = rp
+            .config_file
+            .as_ref()
+            .expect("relay has a config file")
+            .path
+            .clone();
+        let id = rp.config.dyn_cfg.id.lock().clone();
+
+        let spawned = RelayProcess::spawn(
+            &id,
+            config_path,
+            RelayPorts {
+                xds: rp.xds_port,
+                mds: rp.mds_port,
+                corrosion: rp.corrosion_port.unwrap_or(0),
+            },
+            rp.tls.as_ref(),
+            rp.healthy.clone(),
+        )
+        .await;
+
+        rp.corrosion_port = spawned.corrosion_port;
+        rp.task = Some(spawned.task);
+        rp.provider_task = spawned.provider_task;
+        rp.shutdown = spawned.shutdown;
+        rp.config = spawned.config;
+    }
+}
+
+struct RelayPorts {
+    xds: u16,
+    mds: u16,
+    corrosion: u16,
+}
+
+/// The running services of a relay.
+struct RelayProcess {
+    xds_port: u16,
+    mds_port: u16,
+    corrosion_port: Option<u16>,
+    task: JoinHandle,
+    provider_task: JoinSet,
+    shutdown: ShutdownTx,
+    config: Arc<Config>,
+}
+
+impl RelayProcess {
+    async fn spawn(
+        id: &str,
+        config_path: PathBuf,
+        ports: RelayPorts,
+        tls: Option<&RelayTls>,
+        healthy: Arc<std::sync::atomic::AtomicBool>,
+    ) -> Self {
+        let (shutdown, shutdown_rx) = quilkin::signal::channel();
+        let pail_token = quilkin::signal::cancellation_token(shutdown_rx.clone());
+
+        let providers = quilkin::Providers::default().fs().fs_path(config_path);
+        let mut svc = quilkin::Service::default()
+            .xds()
+            .xds_port(ports.xds)
+            .mds()
+            .mds_port(ports.mds)
+            .grpc()
+            .corrosion_port(ports.corrosion)
+            .testing();
+
+        if let Some(tls) = tls {
+            svc = svc.tls_pem(&tls.pki.cert_pem, &tls.pki.key_pem);
+
+            // The relay's own CA also signs the peers, so the same
+            // bundle verifies both directions.
+            if tls.mutual {
+                svc = svc.tls_client_ca_path(&tls.ca_path);
+            }
+        }
+
+        let config = crate::Config::new_rc(
+            Some("test-relay".into()),
+            Default::default(),
+            &providers,
+            &mut svc,
+            pail_token,
+        );
+
+        *config.dyn_cfg.id.lock() = id.into();
+        let provider_task = providers
+            .spawn_providers(&config, healthy, None, None, shutdown_rx.clone())
+            .expect("failed to configure providers");
+        let (task, spawned) = svc
+            .spawn_services(
+                &config,
+                quilkin::signal::ShutdownHandler::new(shutdown.clone(), shutdown_rx),
+            )
+            .await
+            .unwrap();
+
+        Self {
+            xds_port: spawned.xds.expect("xds not spawned"),
+            mds_port: spawned.mds.expect("mds not spawned"),
+            corrosion_port: spawned.corrosion,
+            task,
+            provider_task,
+            shutdown,
+            config,
         }
     }
 }
@@ -512,9 +609,6 @@ impl Pail {
 
                 let config_path = path.clone();
 
-                let (shutdown, shutdown_rx) = quilkin::signal::channel();
-                let pail_token = quilkin::signal::cancellation_token(shutdown_rx.clone());
-
                 let tls = (rpc.tls || rpc.mtls).then(|| {
                     install_crypto_provider();
                     let pki = TestPki::generate();
@@ -527,61 +621,34 @@ impl Pail {
                     }
                 });
 
-                let providers = quilkin::Providers::default().fs().fs_path(path);
-                let mut svc = quilkin::Service::default()
-                    .xds()
-                    .xds_port(0)
-                    .mds()
-                    .mds_port(0)
-                    .grpc()
-                    .corrosion_port(0)
-                    .testing();
-
-                if let Some(tls) = &tls {
-                    svc = svc.tls_pem(&tls.pki.cert_pem, &tls.pki.key_pem);
-
-                    // The relay's own CA also signs the peers, so the same
-                    // bundle verifies both directions.
-                    if tls.mutual {
-                        svc = svc.tls_client_ca_path(&tls.ca_path);
-                    }
-                }
-
-                let config = crate::Config::new_rc(
-                    Some("test-relay".into()),
-                    Default::default(),
-                    &providers,
-                    &mut svc,
-                    pail_token,
-                );
-
-                *config.dyn_cfg.id.lock() = spc.name.into();
                 let healthy = Arc::new(std::sync::atomic::AtomicBool::new(false));
-                let provider_task = providers
-                    .spawn_providers(&config, healthy.clone(), None, None, shutdown_rx.clone())
-                    .expect("failed to configure providers");
-                let (task, ports) = svc
-                    .spawn_services(
-                        &config,
-                        quilkin::signal::ShutdownHandler::new(shutdown.clone(), shutdown_rx),
-                    )
-                    .await
-                    .unwrap();
+                let spawned = RelayProcess::spawn(
+                    spc.name,
+                    config_path.clone(),
+                    RelayPorts {
+                        xds: 0,
+                        mds: 0,
+                        corrosion: 0,
+                    },
+                    tls.as_ref(),
+                    healthy.clone(),
+                )
+                .await;
 
                 Self::Relay(RelayPail {
-                    xds_port: ports.xds.expect("xds not spawned"),
-                    mds_port: ports.mds.expect("mds not spawned"),
+                    xds_port: spawned.xds_port,
+                    mds_port: spawned.mds_port,
                     tls,
-                    corrosion_port: ports.corrosion,
-                    task: Some(task),
-                    provider_task,
+                    corrosion_port: spawned.corrosion_port,
+                    task: Some(spawned.task),
+                    provider_task: spawned.provider_task,
                     healthy,
-                    shutdown,
+                    shutdown: spawned.shutdown,
                     config_file: Some(ConfigFile {
                         path: config_path,
                         config: tc,
                     }),
-                    config,
+                    config: spawned.config,
                 })
             }
             PailConfig::Agent(apc) => {

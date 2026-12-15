@@ -25,7 +25,6 @@ use std::{
 };
 
 use arc_swap::ArcSwapOption;
-use corrosion::pubsub::ChangeId;
 use dashmap::DashMap;
 use once_cell::sync::Lazy;
 use prost_types::Any;
@@ -509,137 +508,65 @@ impl EndpointSet {
 }
 
 impl EndpointSet {
-    pub fn corrosion_apply(
+    /// Inserts or updates `address`. Its previous token no longer routes to it.
+    /// `false` if `address` already had `token`.
+    fn corrosion_upsert(
         &mut self,
-        ss: corrosion::pubsub::SubscriptionStream,
+        address: EndpointAddress,
+        token: Token,
         locality: &Option<Locality>,
         token_map: &DashMap<u64, Destination>,
-        subm: &mut corrosion::persistent::SubMetrics,
-    ) -> (Option<ChangeId>, isize) {
-        use corrosion::{
-            api::{TypedQueryEvent as tqe, sqlite::ChangeType},
-            db::read::{self, FromSqlValue},
-        };
+    ) -> bool {
+        let hash = TokenHash::new(&token).0;
 
-        let start = self.endpoints.len() as isize;
-        let mut successful = 0;
-        let mut last_change = None;
-
-        for eve in ss {
-            subm.total_events += 1;
-
-            let eve = match eve {
-                Ok(e) => e,
-                Err(error) => {
-                    tracing::warn!(%error, "received error in server subscription stream");
-                    continue;
-                }
-            };
-
-            let (cty, srow, row_id) = match eve {
-                tqe::Change(cty, rid, row, cid) => {
-                    last_change = Some(cid);
-                    (cty, row, rid)
-                }
-                tqe::Row(rid, row) => (ChangeType::Insert, row, rid),
-                tqe::EndOfQuery { change_id, .. } => {
-                    last_change = change_id.or(last_change);
-                    continue;
-                }
-                _ => continue,
-            };
-
-            let row = match read::ServerRow::from_sql(&srow) {
-                Ok(sr) => sr,
-                Err(error) => {
-                    tracing::warn!(%error, row_id = row_id.0, "failed to deserialize server row");
-                    continue;
-                }
-            };
-
-            let insert = |this: &mut TokenAddressMap, addr: &EndpointAddress, tok: &[u8]| {
-                let tok = TokenHash::new(tok);
-
-                {
-                    token_map.insert(tok.0, Destination::new(addr.clone(), locality.clone()));
-                }
-
-                this.insert(tok.0, addr.clone());
-            };
-
-            let remove = |this: &mut TokenAddressMap, _addr: &EndpointAddress, tok: &[u8]| {
-                let tok = TokenHash::new(tok);
-
-                token_map.remove(&tok.0);
-                this.remove(&tok.0);
-            };
-
-            successful += 1;
-
-            match cty {
-                ChangeType::Insert => {
-                    let address = EndpointAddress {
-                        host: row.endpoint.address,
-                        port: row.endpoint.port,
-                    };
-
-                    insert(&mut self.token_map, &address, &row.token);
-
-                    self.endpoints.insert(
-                        address,
-                        EndpointMetadata {
-                            known: Metadata { token: row.token },
-                            unknown: Default::default(),
-                        },
-                    );
-                }
-                ChangeType::Update => {
-                    let address = EndpointAddress {
-                        host: row.endpoint.address,
-                        port: row.endpoint.port,
-                    };
-
-                    let Some(token) = self
-                        .endpoints
-                        .get_mut(&address)
-                        .map(|md| &mut md.known.token)
-                    else {
-                        insert(&mut self.token_map, &address, &row.token);
-
-                        self.endpoints.insert(
-                            address,
-                            EndpointMetadata {
-                                known: Metadata { token: row.token },
-                                unknown: Default::default(),
-                            },
-                        );
-                        continue;
-                    };
-
-                    insert(&mut self.token_map, &address, &row.token);
-                    *token = row.token;
-                }
-                ChangeType::Delete => {
-                    let address = EndpointAddress {
-                        host: row.endpoint.address,
-                        port: row.endpoint.port,
-                    };
-
-                    let Some(md) = self.endpoints.remove(&address) else {
-                        tracing::warn!(%address, "address not found for removal");
-                        continue;
-                    };
-
-                    // We could pedantically check if the local token set matches
-                    // the one in the deletion
-                    remove(&mut self.token_map, &address, &md.known.token);
-                }
+        match self.endpoints.get(&address).map(|md| &md.known.token) {
+            Some(previous) if *previous == token => return false,
+            Some(previous) => {
+                let previous = previous.clone();
+                self.remove_token(&address, &previous, token_map);
             }
+            None => {}
         }
 
-        subm.failures = subm.total_events - successful;
+        token_map.insert(hash, Destination::new(address.clone(), locality.clone()));
+        self.token_map.insert(hash, address.clone());
+        self.endpoints.insert(
+            address,
+            EndpointMetadata {
+                known: Metadata { token },
+                unknown: Default::default(),
+            },
+        );
+        true
+    }
 
-        (last_change, self.endpoints.len() as isize - start)
+    /// Removes `address` and the token routing to it. `false` if not present.
+    fn corrosion_remove(
+        &mut self,
+        address: &EndpointAddress,
+        token_map: &DashMap<u64, Destination>,
+    ) -> bool {
+        let Some(md) = self.endpoints.remove(address) else {
+            return false;
+        };
+
+        self.remove_token(address, &md.known.token, token_map);
+        true
+    }
+
+    /// Removes `token` from the token maps if it routes to `address`.
+    fn remove_token(
+        &mut self,
+        address: &EndpointAddress,
+        token: &Token,
+        token_map: &DashMap<u64, Destination>,
+    ) {
+        let hash = TokenHash::new(token).0;
+
+        token_map.remove_if(&hash, |_, destination| destination.address == *address);
+        if self.token_map.get(&hash) == Some(address) {
+            self.token_map.remove(&hash);
+        }
     }
 }
 
@@ -1085,33 +1012,72 @@ impl<S> ClusterMap<S>
 where
     S: Default + std::hash::BuildHasher + Clone,
 {
-    /// Applies a stream of events to this cluster map
+    /// Returns a writer for the `corrosion` locality, which holds the
+    /// endpoints of a corrosion subscription.
     ///
-    /// This adds, updates, and/or removes endpoints from a 'corrosion' locality
-    /// that is temporarily used during the transition period. Returns the id of
-    /// the last change in `ss`, if any.
-    pub fn corrosion_apply(
-        &self,
-        ss: corrosion::pubsub::SubscriptionStream,
-        subm: &mut corrosion::persistent::SubMetrics,
-    ) -> Option<ChangeId> {
+    /// Locks the locality until the writer is dropped.
+    pub fn corrosion_writer(&self) -> CorrosionWriter<'_, S> {
         static CORRO: std::sync::LazyLock<Locality> =
             std::sync::LazyLock::new(|| Locality::new("corrosion", "", ""));
 
-        let (id, diff) = self
+        let locality = Some((*CORRO).clone());
+        let set = self
             .map
-            .entry(Some((*CORRO).clone()))
-            .or_insert_with(|| EndpointSet::new(BTreeSet::default()))
-            .corrosion_apply(ss, &Some((*CORRO).clone()), &self.token_map, subm);
+            .entry(locality.clone())
+            .or_insert_with(|| EndpointSet::new(BTreeSet::default()));
+        let len = set.len();
 
-        // If we don't update the num_endpoints and it's 0, no filter will run!
-        if diff >= 0 {
-            self.num_endpoints.fetch_add(diff as usize, Relaxed);
+        CorrosionWriter {
+            map: self,
+            set,
+            locality,
+            len,
+            changed: false,
+        }
+    }
+}
+
+/// Writes endpoints to the `corrosion` locality of a [`ClusterMap`].
+///
+/// Updates the endpoint count, and the version if anything changed, on drop.
+pub struct CorrosionWriter<'a, S = gxhash::GxBuildHasher> {
+    map: &'a ClusterMap<S>,
+    set: dashmap::mapref::one::RefMut<'a, Option<Locality>, EndpointSet>,
+    locality: Option<Locality>,
+    len: usize,
+    changed: bool,
+}
+
+impl<S> CorrosionWriter<'_, S> {
+    /// Inserts or updates `address`. Its previous token no longer routes to it.
+    #[inline]
+    pub fn upsert(&mut self, address: EndpointAddress, token: Token) {
+        self.changed |=
+            self.set
+                .corrosion_upsert(address, token, &self.locality, &self.map.token_map);
+    }
+
+    /// Removes `address` and the token routing to it. `false` if not present.
+    #[inline]
+    pub fn remove(&mut self, address: &EndpointAddress) -> bool {
+        let removed = self.set.corrosion_remove(address, &self.map.token_map);
+        self.changed |= removed;
+        removed
+    }
+}
+
+impl<S> Drop for CorrosionWriter<'_, S> {
+    fn drop(&mut self) {
+        let len = self.set.len();
+        if len >= self.len {
+            self.map.num_endpoints.fetch_add(len - self.len, Relaxed);
         } else {
-            self.num_endpoints.fetch_sub(diff.unsigned_abs(), Relaxed);
+            self.map.num_endpoints.fetch_sub(self.len - len, Relaxed);
         }
 
-        id
+        if self.changed {
+            self.map.version.fetch_add(1, Relaxed);
+        }
     }
 }
 
@@ -1712,5 +1678,65 @@ mod tests {
 
         assert_ne!(set.version(), version_before);
         assert_ne!(set.encoded_cluster(&None).unwrap(), before);
+    }
+}
+
+#[cfg(test)]
+mod corrosion_tests {
+    use super::*;
+
+    fn address(port: u16) -> EndpointAddress {
+        EndpointAddress {
+            host: crate::net::endpoint::AddressKind::Ip([1, 2, 3, 4].into()),
+            port,
+        }
+    }
+
+    fn routes_to(cm: &ClusterMap, token: &[u8]) -> Option<u16> {
+        let mut destination = None;
+        cm.destination_for_token(TokenHash::new(token), &mut destination);
+        destination.map(|destination| destination.address.port)
+    }
+
+    /// Only the current token of a present endpoint routes to it.
+    #[test]
+    fn writer_keeps_tokens_consistent() {
+        let cm = ClusterMap::new();
+        {
+            let mut writer = cm.corrosion_writer();
+            writer.upsert(address(1), b"a".into());
+            writer.upsert(address(2), b"b-old".into());
+            writer.upsert(address(2), b"b-new".into());
+            writer.upsert(address(3), b"c".into());
+            assert!(writer.remove(&address(3)));
+        }
+
+        assert_eq!(cm.num_endpoints(), 2);
+        assert_eq!(routes_to(&cm, b"a"), Some(1));
+        assert_eq!(routes_to(&cm, b"b-new"), Some(2));
+        assert_eq!(
+            routes_to(&cm, b"b-old"),
+            None,
+            "replaced token still routable"
+        );
+        assert_eq!(
+            routes_to(&cm, b"c"),
+            None,
+            "removed endpoint still routable"
+        );
+    }
+
+    /// The version changes only if an endpoint changed.
+    #[test]
+    fn writer_bumps_version_on_change() {
+        let cm = ClusterMap::new();
+        cm.corrosion_writer().upsert(address(1), b"a".into());
+        let version = cm.version();
+
+        cm.corrosion_writer().upsert(address(1), b"a".into());
+        assert_eq!(cm.version(), version);
+
+        cm.corrosion_writer().upsert(address(1), b"b".into());
+        assert_ne!(cm.version(), version);
     }
 }
