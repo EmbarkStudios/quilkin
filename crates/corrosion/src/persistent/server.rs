@@ -522,6 +522,7 @@ mod v1_impl {
                         id: sub.id,
                         query_hash: sub.query_hash.clone(),
                         qcmp_port,
+                        start: sub.start,
                     })),
                 )
                 .await?;
@@ -582,9 +583,7 @@ mod v1_impl {
                     E::Pool(_) | E::Sqlite(_) | E::MissingBroadcaster => {
                         ErrorCode::InternalServerError
                     }
-                    E::CouldNotExpand | E::NormalizeStatement(_) | E::SubFromWithoutMatcher => {
-                        ErrorCode::BadRequest
-                    }
+                    E::CouldNotExpand | E::NormalizeStatement(_) => ErrorCode::BadRequest,
                     E::Matcher(me) => {
                         match me {
                             Me::Lexer(_) | Me::StatementRequired |  Me::TableRequired | Me::QualificationRequired { .. } | Me::AggPrimaryKeyMissing(_, _) => ErrorCode::BadRequest,

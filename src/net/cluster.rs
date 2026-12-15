@@ -213,7 +213,6 @@ pub struct EndpointSet {
     token_map: TokenAddressMap,
     /// The hash of all of the endpoints in this set
     hash: u64,
-    change_id: ChangeId,
     cache: ClusterCache,
 }
 
@@ -250,7 +249,6 @@ impl EndpointSet {
                 .collect(),
             token_map: Default::default(),
             hash: 0,
-            change_id: ChangeId(0),
             cache: ClusterCache::default(),
         }
     }
@@ -347,12 +345,6 @@ impl EndpointSet {
         })));
 
         Ok(resource)
-    }
-
-    /// Returns the latest change id seen from a remote server
-    #[inline]
-    pub fn change_id(&self) -> ChangeId {
-        self.change_id
     }
 
     #[inline]
@@ -523,7 +515,7 @@ impl EndpointSet {
         locality: &Option<Locality>,
         token_map: &DashMap<u64, Destination>,
         subm: &mut corrosion::persistent::SubMetrics,
-    ) -> (ChangeId, isize) {
+    ) -> (Option<ChangeId>, isize) {
         use corrosion::{
             api::{TypedQueryEvent as tqe, sqlite::ChangeType},
             db::read::{self, FromSqlValue},
@@ -531,6 +523,7 @@ impl EndpointSet {
 
         let start = self.endpoints.len() as isize;
         let mut successful = 0;
+        let mut last_change = None;
 
         for eve in ss {
             subm.total_events += 1;
@@ -545,18 +538,12 @@ impl EndpointSet {
 
             let (cty, srow, row_id) = match eve {
                 tqe::Change(cty, rid, row, cid) => {
-                    // It's possible? to get a change id that is smaller than the current one,
-                    // we still apply it, but we only ever keep the highest one
-                    self.change_id = ChangeId(cid.0.max(self.change_id.0));
-
+                    last_change = Some(cid);
                     (cty, row, rid)
                 }
                 tqe::Row(rid, row) => (ChangeType::Insert, row, rid),
                 tqe::EndOfQuery { change_id, .. } => {
-                    if let Some(cid) = change_id {
-                        self.change_id = ChangeId(cid.0.max(self.change_id.0));
-                    }
-
+                    last_change = change_id.or(last_change);
                     continue;
                 }
                 _ => continue,
@@ -652,7 +639,7 @@ impl EndpointSet {
 
         subm.failures = subm.total_events - successful;
 
-        (self.change_id, self.endpoints.len() as isize - start)
+        (last_change, self.endpoints.len() as isize - start)
     }
 }
 
@@ -1101,12 +1088,13 @@ where
     /// Applies a stream of events to this cluster map
     ///
     /// This adds, updates, and/or removes endpoints from a 'corrosion' locality
-    /// that is temporarily used during the transition period
+    /// that is temporarily used during the transition period. Returns the id of
+    /// the last change in `ss`, if any.
     pub fn corrosion_apply(
         &self,
         ss: corrosion::pubsub::SubscriptionStream,
         subm: &mut corrosion::persistent::SubMetrics,
-    ) -> ChangeId {
+    ) -> Option<ChangeId> {
         static CORRO: std::sync::LazyLock<Locality> =
             std::sync::LazyLock::new(|| Locality::new("corrosion", "", ""));
 

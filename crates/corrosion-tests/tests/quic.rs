@@ -233,7 +233,7 @@ async fn test_quic_stream() {
         client,
         corrosion::pubsub::SubParamsv1 {
             query: corrosion::api::Statement::Simple(pubsub::SERVER_QUERY.into()),
-            from: None,
+            resume: None,
             skip_rows: false,
             max_buffer: 0,
             max_time: Duration::from_millis(10),
@@ -558,6 +558,154 @@ async fn subscriber_leaving_keeps_shared_subscription() {
     })
     .await
     .expect("the matcher was not removed after the last subscriber left");
+
+    mutator.shutdown().await;
+}
+
+/// Collects events up to and including the first that matches `last`.
+async fn events_until(
+    sub: &mut client::SubClientStream,
+    last: impl Fn(&corrosion::api::QueryEvent) -> bool,
+) -> Vec<corrosion::api::QueryEvent> {
+    let mut events = Vec::new();
+    loop {
+        let block = tokio::time::timeout(Duration::from_secs(10), sub.rx.recv())
+            .await
+            .expect("timed out waiting for events")
+            .expect("subscription ended");
+
+        for event in block {
+            let event = event.unwrap();
+            let done = last(&event);
+            events.push(event);
+            if done {
+                return events;
+            }
+        }
+    }
+}
+
+/// A resume point is honoured by the matcher that issued it. After that
+/// matcher is removed, the same point gets a snapshot.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn resume_point_is_honoured_only_by_its_matcher() {
+    use corrosion::{
+        api::{QueryEvent, sqlite::ChangeType},
+        db::read::FromSqlValue as _,
+    };
+
+    let db = ct::TestSubsDb::new(corrosion::schema::SCHEMA, "resume").await;
+
+    let ip = InstaPrinter {
+        db: db.pool.clone(),
+        btx: db.btx.clone(),
+    };
+
+    static REG: std::sync::OnceLock<prometheus::Registry> = std::sync::OnceLock::new();
+    let reg = REG.get_or_init(prometheus::Registry::new);
+    let metrics = || corrosion::persistent::Metrics::new(reg);
+
+    let server = server::Server::new_unencrypted(
+        (std::net::Ipv6Addr::LOCALHOST, 0).into(),
+        ip,
+        db.pubsub_ctx(),
+        metrics(),
+        None,
+    )
+    .unwrap();
+
+    let icao = IcaoCode::new_testing([b'Y'; 4]);
+    let mutator = client::MutationClient::connect(
+        client::Client::connect_insecure(server.local_addr(), metrics())
+            .await
+            .unwrap(),
+        2001,
+        icao,
+        quilkin_types::Capabilities::GAMESERVERS,
+    )
+    .await
+    .unwrap();
+
+    let endpoint = |port| Endpoint {
+        address: std::net::Ipv4Addr::new(1, 2, 3, 4).into(),
+        port,
+    };
+    let upsert = async |port| {
+        mutator
+            .transactions(&[p::ServerChange::Upsert(vec![p::ServerUpsert {
+                endpoint: endpoint(port),
+                icao,
+                token: [port as u8; 2].into(),
+            }])])
+            .await
+            .unwrap();
+    };
+
+    let subscribe = async |resume| {
+        let client = client::Client::connect_insecure(server.local_addr(), metrics())
+            .await
+            .unwrap();
+        let mut params = pubsub::SubParamsv1::new(pubsub::SERVER_QUERY);
+        params.resume = resume;
+        client::SubscriptionClient::connect(client, params, None)
+            .await
+            .unwrap()
+    };
+
+    let is_end_of_query = |event: &QueryEvent| matches!(event, QueryEvent::EndOfQuery { .. });
+    let is_change = |event: &QueryEvent| matches!(event, QueryEvent::Change(..));
+    let change_endpoint = |event: &QueryEvent| match event {
+        QueryEvent::Change(ChangeType::Insert, _, row, _) => {
+            Some(db::read::ServerRow::from_sql(row).unwrap().endpoint)
+        }
+        _ => None,
+    };
+
+    upsert(2002).await;
+
+    // Keeps the matcher alive
+    let (keeper, mut keeper_sub) = subscribe(None).await;
+    events_until(&mut keeper_sub, is_end_of_query).await;
+
+    let (first, mut first_sub) = subscribe(None).await;
+    assert_eq!(first_sub.start, pubsub::StreamStart::Snapshot);
+    let Some(QueryEvent::EndOfQuery {
+        change_id: Some(change),
+        ..
+    }) = events_until(&mut first_sub, is_end_of_query).await.pop()
+    else {
+        panic!("expected the end of the initial state");
+    };
+    let point = pubsub::ResumePoint::new(first_sub.id, change);
+    first.shutdown(ErrorCode::Ok).await;
+
+    upsert(2003).await;
+
+    let (resumed, mut resumed_sub) = subscribe(Some(point)).await;
+    assert_eq!(resumed_sub.start, pubsub::StreamStart::Resumed);
+    let events = events_until(&mut resumed_sub, is_change).await;
+    assert_eq!(events.len(), 1, "expected only changes, got {events:?}");
+    assert_eq!(change_endpoint(&events[0]), Some(endpoint(2003)));
+
+    // Replaces the matcher that issued `point`
+    resumed.shutdown(ErrorCode::Ok).await;
+    keeper.shutdown(ErrorCode::Ok).await;
+    let (_keeper, mut keeper_sub) = subscribe(None).await;
+    events_until(&mut keeper_sub, is_end_of_query).await;
+
+    let (_snapshot, mut snapshot_sub) = subscribe(Some(point)).await;
+    assert_eq!(snapshot_sub.start, pubsub::StreamStart::Snapshot);
+    assert_eq!(snapshot_sub.id, keeper_sub.id);
+    assert_ne!(snapshot_sub.id, point.matcher());
+    let rows = events_until(&mut snapshot_sub, is_end_of_query)
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            QueryEvent::Row(_, row) => Some(db::read::ServerRow::from_sql(&row).unwrap().endpoint),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(rows, [endpoint(2002), endpoint(2003)]);
 
     mutator.shutdown().await;
 }

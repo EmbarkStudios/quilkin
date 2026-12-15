@@ -20,7 +20,7 @@ fn capabilities_default_when_absent() {
     let mut encoded = serde_json::to_value(v1::Request::Subscribe(v1::SubscribeRequest {
         params: corrosion::pubsub::SubParamsv1 {
             query: corrosion::api::Statement::Simple("SELECT 1".into()),
-            from: None,
+            resume: None,
             skip_rows: false,
             max_buffer: 0,
             max_time: std::time::Duration::from_millis(10),

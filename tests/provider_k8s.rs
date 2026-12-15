@@ -606,7 +606,7 @@ async fn applies_changes() {
     let sub = ctx
         .subscribe(pubsub::SubParamsv1 {
             query: pubsub::SERVER_QUERY.into(),
-            from: None,
+            resume: None,
             skip_rows: true,
             max_buffer: 0,
             max_time: std::time::Duration::from_millis(10),
@@ -649,11 +649,12 @@ async fn applies_changes() {
     async fn apply_state(
         bss: &mut pubsub::BufferingSubStream,
         local: &quilkin::config::Watch<quilkin::net::ClusterMap>,
-    ) -> u64 {
+        cid: &mut u64,
+    ) {
         fn apply(
             mut block: bytes::Bytes,
             local: &quilkin::config::Watch<quilkin::net::ClusterMap>,
-        ) -> u64 {
+        ) -> Option<u64> {
             let ss = pubsub::SubscriptionStream::length_prefixed(&mut block).unwrap();
 
             let mut subm = ::corrosion::persistent::SubMetrics {
@@ -661,25 +662,16 @@ async fn applies_changes() {
                 failures: 0,
             };
             let cm = local.write();
-            cm.corrosion_apply(ss, &mut subm).0
+            cm.corrosion_apply(ss, &mut subm).map(|change| change.0)
         }
-
-        let mut cid = local
-            .read()
-            .get(&Some(quilkin::net::endpoint::Locality::new(
-                "corrosion",
-                "",
-                "",
-            )))
-            .map_or(0, |es| es.change_id().0);
 
         while let Ok(Some(block)) =
             tokio::time::timeout(std::time::Duration::from_millis(100), bss.next()).await
         {
-            cid = cid.max(apply(block, local));
+            if let Some(change) = apply(block, local) {
+                *cid = change;
+            }
         }
-
-        cid
     }
 
     async fn end2end(
@@ -687,10 +679,11 @@ async fn applies_changes() {
         db: &BroadcastingTransactor,
         bss: &mut pubsub::BufferingSubStream,
         local: &quilkin::config::Watch<quilkin::net::ClusterMap>,
+        cid: &mut u64,
         mutation: impl FnOnce(&mut corrosion::ServerMutator),
     ) -> u64 {
         update_db(pusher, db, mutation).await;
-        let changes = apply_state(bss, local).await;
+        apply_state(bss, local, cid).await;
 
         assert_eq!(
             pusher.state.to_map(),
@@ -705,13 +698,15 @@ async fn applies_changes() {
                 .to_map()
         );
 
-        changes
+        *cid
     }
+
+    let mut cid = 0;
 
     btx.connected(PEER, icao, PORT).await;
 
     // Initialize the set
-    end2end(&mut pusher, &btx, &mut bss, &local, |mutator| {
+    end2end(&mut pusher, &btx, &mut bss, &local, &mut cid, |mutator| {
         for i in 0..N {
             mutator.upsert_server(
                 uuid::Uuid::from_u128(i as _),
@@ -726,7 +721,7 @@ async fn applies_changes() {
     .await;
 
     // Do an update of 1/2 and remove the rest
-    end2end(&mut pusher, &btx, &mut bss, &local, |mutator| {
+    end2end(&mut pusher, &btx, &mut bss, &local, &mut cid, |mutator| {
         for i in 0..N {
             if i % 2 == 0 {
                 mutator.upsert_server(
@@ -745,7 +740,7 @@ async fn applies_changes() {
     .await;
 
     // Upsert the ones we removed
-    let cid = end2end(&mut pusher, &btx, &mut bss, &local, |mutator| {
+    let expected = end2end(&mut pusher, &btx, &mut bss, &local, &mut cid, |mutator| {
         for i in 0..N {
             if i % 2 != 0 {
                 mutator.upsert_server(
@@ -764,16 +759,16 @@ async fn applies_changes() {
     // Pretend as if the pusher completely goes away
     btx.disconnected(PEER).await;
     assert_eq!(
-        cid,
-        end2end(&mut pusher, &btx, &mut bss, &local, |_mutator| {}).await
+        expected,
+        end2end(&mut pusher, &btx, &mut bss, &local, &mut cid, |_mutator| {}).await
     );
 
     // Redo all our upserts as if we reconnected, which should result in no
     // changes sent to subscribers since we only soft deleted the DB entries
     btx.connected(PEER, icao, PORT).await;
     assert_eq!(
-        cid,
-        end2end(&mut pusher, &btx, &mut bss, &local, |mutator| {
+        expected,
+        end2end(&mut pusher, &btx, &mut bss, &local, &mut cid, |mutator| {
             for i in 0..N {
                 mutator.upsert_server(
                     uuid::Uuid::from_u128(i as _),

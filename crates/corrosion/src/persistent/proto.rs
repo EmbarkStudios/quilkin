@@ -187,6 +187,9 @@ pub mod v1 {
         /// tell apart from one that serves no QCMP.
         #[serde(rename = "p", default, skip_serializing_if = "Option::is_none")]
         pub qcmp_port: Option<u16>,
+        /// [`crate::pubsub::StreamStart::Snapshot`] from a server predating the field.
+        #[serde(rename = "s", default)]
+        pub start: crate::pubsub::StreamStart,
     }
 
     /// A response to a [`Request`]

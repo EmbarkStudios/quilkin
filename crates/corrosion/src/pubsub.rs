@@ -45,8 +45,6 @@ pub enum MatcherUpsertError {
     NormalizeStatement(#[from] Box<corro_types::pubsub::NormalizeStatementError>),
     #[error(transparent)]
     Matcher(#[from] MatcherError),
-    #[error("a `from` query param was supplied, but no existing subscription found")]
-    SubFromWithoutMatcher,
     #[error("found a subscription, but missing broadcaster")]
     MissingBroadcaster,
 }
@@ -80,10 +78,10 @@ pub struct SubParamsv1 {
     /// The query being subscribed to
     #[serde(rename = "q")]
     pub query: Statement,
-    /// If known, the last change id that has been seen, allowing only changes
-    /// newer than this to be sent
-    #[serde(default, rename = "f")]
-    pub from: Option<ChangeId>,
+    /// Starts after this point instead of with a snapshot. Ignored if its matcher
+    /// was removed or has purged the changes after it.
+    #[serde(default, rename = "r", skip_serializing_if = "Option::is_none")]
+    pub resume: Option<ResumePoint>,
     #[serde(default, rename = "s")]
     pub skip_rows: bool,
     /// The maximum amount in bytes that can be buffered before being sent
@@ -122,7 +120,7 @@ impl SubParamsv1 {
     pub fn new(query: &str) -> Self {
         Self {
             query: query.into(),
-            from: None,
+            resume: None,
             skip_rows: false,
             max_buffer: max_buffer(),
             max_time: max_time(),
@@ -130,6 +128,55 @@ impl SubParamsv1 {
             change_threshold: change_threshold(),
         }
     }
+}
+
+/// A position in the changes of a matcher.
+///
+/// Change ids are only valid for the matcher that assigned them.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResumePoint {
+    #[serde(rename = "m")]
+    matcher: Uuid,
+    #[serde(rename = "c")]
+    change: ChangeId,
+}
+
+impl ResumePoint {
+    /// The point after `change`, which was assigned by `matcher`.
+    #[inline]
+    pub fn new(matcher: Uuid, change: ChangeId) -> Self {
+        Self { matcher, change }
+    }
+
+    #[inline]
+    pub fn matcher(&self) -> Uuid {
+        self.matcher
+    }
+
+    #[inline]
+    pub fn change(&self) -> ChangeId {
+        self.change
+    }
+}
+
+/// The first events of a subscription stream.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StreamStart {
+    /// The current state of the query, then its changes.
+    #[default]
+    #[serde(rename = "s")]
+    Snapshot,
+    /// The changes after the requested [`ResumePoint`].
+    #[serde(rename = "r")]
+    Resumed,
+}
+
+/// Where a subscription to an existing matcher starts.
+#[derive(Copy, Clone, Debug)]
+enum CatchUp {
+    Snapshot,
+    /// The changes after this id.
+    From(ChangeId),
 }
 
 /// The default [`SubParamsv1::process_interval`]
@@ -365,9 +412,35 @@ fn catch_up_end(error: &CatchUpError) -> StreamEnd {
     }
 }
 
+/// Whether `matcher` holds every change after `change`. Matchers purge old changes.
+async fn holds_changes_after(matcher: &MatcherHandle, change: ChangeId) -> bool {
+    let conn = match matcher.pool().get().await {
+        Ok(conn) => conn,
+        Err(error) => {
+            warn!(sub_id = %matcher.id(), %error, "failed to get subscription connection");
+            return false;
+        }
+    };
+
+    let min = block_in_place(|| {
+        conn.query_row("SELECT COALESCE(MIN(id), 0) FROM changes", [], |row| {
+            row.get::<_, u64>(0)
+        })
+    });
+
+    match min {
+        Ok(min) => change.0 + 1 >= min,
+        Err(error) => {
+            warn!(sub_id = %matcher.id(), %error, "failed to read subscription changes");
+            false
+        }
+    }
+}
+
 /// Catches a subscriber up to an existing matcher, then forwards its events.
 async fn catch_up_sub(
     matcher: MatcherHandle,
+    catch_up: CatchUp,
     params: SubParamsv1,
     sub_rx: broadcast::Receiver<SubscriptionEvent>,
     evt_tx: mpsc::Sender<SubscriptionEvent>,
@@ -377,7 +450,7 @@ async fn catch_up_sub(
     let subscriber = evt_tx.clone();
     let handle = matcher.clone();
 
-    match catch_up_and_forward(matcher, params, sub_rx, evt_tx).await {
+    match catch_up_and_forward(matcher, catch_up, params, sub_rx, evt_tx).await {
         // A closed subscriber or stopped matcher also fails the catch up
         StreamEnd::CatchUpFailed if subscriber.is_closed() => StreamEnd::SubscriberLeft,
         StreamEnd::CatchUpFailed if handle.cancelled().now_or_never().is_some() => {
@@ -389,6 +462,7 @@ async fn catch_up_sub(
 
 async fn catch_up_and_forward(
     matcher: MatcherHandle,
+    catch_up: CatchUp,
     params: SubParamsv1,
     mut sub_rx: broadcast::Receiver<SubscriptionEvent>,
     evt_tx: mpsc::Sender<SubscriptionEvent>,
@@ -429,8 +503,8 @@ async fn catch_up_and_forward(
     });
 
     let mut last_change_id = {
-        let res = match params.from {
-            Some(ChangeId(0)) | None => {
+        let res = match catch_up {
+            CatchUp::Snapshot => {
                 if params.skip_rows {
                     let conn = match matcher.pool().get().await {
                         Ok(conn) => conn,
@@ -444,7 +518,7 @@ async fn catch_up_and_forward(
                     catch_up_sub_anew(&matcher, &evt_tx).await
                 }
             }
-            Some(from) => catch_up_sub_from(&matcher, from, &evt_tx).await,
+            CatchUp::From(from) => catch_up_sub_from(&matcher, from, &evt_tx).await,
         };
 
         match res {
@@ -729,12 +803,7 @@ impl PubsubContext {
         let registry = matcher.registry();
         let id = handle.id();
 
-        if let Some(created) = created {
-            // Dropping `matcher` removes the new matcher
-            if params.from.is_some() {
-                return Err(MatcherUpsertError::SubFromWithoutMatcher);
-            }
-
+        let start = if let Some(created) = created {
             tokio::spawn(
                 process_sub_channel(
                     registry.clone(),
@@ -752,19 +821,36 @@ impl PubsubContext {
                 }
                 .instrument(tracing::info_span!("forward", sub_id = %id)),
             );
+
+            StreamStart::Snapshot
         } else {
+            let catch_up = match params.resume {
+                Some(point)
+                    if point.matcher == id && holds_changes_after(&handle, point.change).await =>
+                {
+                    CatchUp::From(point.change)
+                }
+                _ => CatchUp::Snapshot,
+            };
+
             tokio::spawn(
                 async move {
-                    let end = catch_up_sub(handle, params, sub_rx, tx).await;
+                    let end = catch_up_sub(handle, catch_up, params, sub_rx, tx).await;
                     registry.record_end(label, end);
                 }
                 .instrument(tracing::info_span!("catchup", sub_id = %id)),
             );
-        }
+
+            match catch_up {
+                CatchUp::Snapshot => StreamStart::Snapshot,
+                CatchUp::From(_) => StreamStart::Resumed,
+            }
+        };
 
         Ok(Subscription {
             query_hash: matcher.handle().hash().to_owned(),
             id,
+            start,
             rx,
             matcher,
         })
@@ -791,6 +877,7 @@ pub struct Subscription {
     /// The matcher id, the same for every subscription to the query.
     pub id: Uuid,
     pub query_hash: String,
+    pub start: StreamStart,
     rx: mpsc::Receiver<SubscriptionEvent>,
     matcher: registry::MatcherRef,
 }
