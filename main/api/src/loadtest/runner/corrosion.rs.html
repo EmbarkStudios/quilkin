@@ -8,7 +8,7 @@
 <a href=#8 id=8 data-nosnippet>8</a>        proto::v1::{ServerChange, ServerUpsert},
 <a href=#9 id=9 data-nosnippet>9</a>        server::Server,
 <a href=#10 id=10 data-nosnippet>10</a>    },
-<a href=#11 id=11 data-nosnippet>11</a>    pubsub::{PubsubContext, Trip},
+<a href=#11 id=11 data-nosnippet>11</a>    pubsub::{PubsubContext, SubscriptionMetrics, Trip},
 <a href=#12 id=12 data-nosnippet>12</a>    schema::SCHEMA,
 <a href=#13 id=13 data-nosnippet>13</a>};
 <a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span>quilkin_types::{AddressKind, Endpoint, IcaoCode};
@@ -101,14 +101,14 @@
 <a href=#101 id=101 data-nosnippet>101</a>        );
 <a href=#102 id=102 data-nosnippet>102</a>
 <a href=#103 id=103 data-nosnippet>103</a>        <span class="kw">let </span>trip = Trip::new();
-<a href=#104 id=104 data-nosnippet>104</a>        <span class="kw">let </span>pubsub_ctx = PubsubContext {
-<a href=#105 id=105 data-nosnippet>105</a>            schema: db.schema,
-<a href=#106 id=106 data-nosnippet>106</a>            subs,
-<a href=#107 id=107 data-nosnippet>107</a>            pool: db.pool,
-<a href=#108 id=108 data-nosnippet>108</a>            cache: Default::default(),
-<a href=#109 id=109 data-nosnippet>109</a>            path: sub_path,
-<a href=#110 id=110 data-nosnippet>110</a>            tripwire: trip.tripwire(),
-<a href=#111 id=111 data-nosnippet>111</a>        };
+<a href=#104 id=104 data-nosnippet>104</a>        <span class="kw">let </span>pubsub_ctx = PubsubContext::new(
+<a href=#105 id=105 data-nosnippet>105</a>            subs,
+<a href=#106 id=106 data-nosnippet>106</a>            sub_path,
+<a href=#107 id=107 data-nosnippet>107</a>            db.pool,
+<a href=#108 id=108 data-nosnippet>108</a>            db.schema,
+<a href=#109 id=109 data-nosnippet>109</a>            trip.tripwire(),
+<a href=#110 id=110 data-nosnippet>110</a>            SubscriptionMetrics::new(quilkin::metrics::registry()),
+<a href=#111 id=111 data-nosnippet>111</a>        )<span class="question-mark">?</span>;
 <a href=#112 id=112 data-nosnippet>112</a>
 <a href=#113 id=113 data-nosnippet>113</a>        <span class="kw">let </span>metrics = Metrics::new(quilkin::metrics::registry());
 <a href=#114 id=114 data-nosnippet>114</a>        <span class="kw">let </span>server = Server::new_unencrypted(
