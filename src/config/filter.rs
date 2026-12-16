@@ -39,6 +39,22 @@ impl FilterChainConfig {
         let _ = self.channel.send(());
     }
 
+    /// Replaces a pending chain with an empty one. No-op if a chain was stored.
+    pub fn resolve_pending(&self) {
+        let previous = self.chain.rcu(|current| {
+            if current.is_pending() {
+                Arc::new(FilterChain::default())
+            } else {
+                current.clone()
+            }
+        });
+
+        if previous.is_pending() {
+            tracing::info!("no filter chain configured, forwarding client packets");
+            let _ = self.channel.send(());
+        }
+    }
+
     #[inline]
     pub fn load(&self) -> arc_swap::Guard<Arc<FilterChain>> {
         self.chain.load()

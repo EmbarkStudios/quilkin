@@ -24,11 +24,16 @@ use tracing::Instrument;
 
 use crate::Config;
 
+/// Applies the file to `config`, and again on each change.
+///
+/// If `resolve_pending`, a file without filters resolves a pending filter chain
+/// as empty.
 pub async fn watch(
     config: Arc<Config>,
     health_check: Arc<AtomicBool>,
     path: impl Into<std::path::PathBuf>,
     locality: Option<crate::net::endpoint::Locality>,
+    resolve_pending: bool,
 ) -> crate::Result<()> {
     let path = path.into();
     let span = tracing::info_span!("config_provider", path = %path.display(), id = %config.id());
@@ -61,6 +66,10 @@ pub async fn watch(
     let _watcher = watch_inner(&config, &path, locality.clone(), tx)
         .instrument(span.clone())
         .await?;
+
+    if resolve_pending && let Some(filters) = config.dyn_cfg.filters() {
+        filters.resolve_pending();
+    }
 
     health_check.store(true, Ordering::SeqCst);
 
@@ -118,7 +127,13 @@ mod tests {
         tokio::fs::write(&file_path, serde_yaml::to_string(&source).unwrap())
             .await
             .unwrap();
-        let _handle = tokio::spawn(watch(dest.clone(), <_>::default(), file_path.clone(), None));
+        let _handle = tokio::spawn(watch(
+            dest.clone(),
+            <_>::default(),
+            file_path.clone(),
+            None,
+            true,
+        ));
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
         source.dyn_cfg.clusters().unwrap().modify(|clusters| {
@@ -145,5 +160,50 @@ mod tests {
             .unwrap();
 
         assert_eq!(source, dest);
+    }
+
+    /// A file without filters resolves a pending chain, unless the chain comes
+    /// from a management server.
+    #[tokio::test]
+    async fn file_without_filters_resolves_pending_chain() {
+        let tmp_dir = tempfile::tempdir().unwrap();
+        let file_path = tmp_dir.path().join("config.yaml");
+        tokio::fs::write(&file_path, "id: no-filters\n")
+            .await
+            .unwrap();
+
+        for resolve_pending in [true, false] {
+            let providers = crate::Providers::default().fs();
+            let config = crate::Config::new_rc(
+                None,
+                Default::default(),
+                &providers,
+                &mut Default::default(),
+                tokio_util::sync::CancellationToken::new(),
+            );
+            assert!(config.dyn_cfg.filters().unwrap().load().is_pending());
+
+            let loaded = Arc::new(AtomicBool::new(false));
+            let task = tokio::spawn(watch(
+                config.clone(),
+                loaded.clone(),
+                file_path.clone(),
+                None,
+                resolve_pending,
+            ));
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                while !loaded.load(Ordering::SeqCst) {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("file was not loaded");
+            task.abort();
+
+            assert_eq!(
+                config.dyn_cfg.filters().unwrap().load().is_pending(),
+                !resolve_pending
+            );
+        }
     }
 }

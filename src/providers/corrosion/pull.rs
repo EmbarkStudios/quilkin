@@ -41,6 +41,10 @@ impl Replicas {
         points
     }
 
+    fn is_synced(&self) -> bool {
+        self.servers.is_synced() && self.datacenters.is_synced() && self.filter.is_synced()
+    }
+
     fn start(&mut self, subs: &SubState) {
         let start = |sub: &Sub| (sub.stream.id, sub.stream.start);
         let (matcher, stream_start) = start(&subs.servers);
@@ -191,7 +195,6 @@ pub(super) async fn corrosion_subscribe(
 
         tracing::info!(%address, "successfully subscribed to corrosion server");
         replicas.start(&sstate);
-        hc.store(true, atomic::Ordering::Relaxed);
 
         // Phoenix measures the relay it is subscribed to. Only that relay tells
         // us its QCMP port, so the set is whichever one we reached.
@@ -218,7 +221,7 @@ pub(super) async fn corrosion_subscribe(
         let result = {
             let _metrics = crate::metrics::ActiveProviderMetrics::new(address.to_string());
 
-            process_subscription_events(&state, sstate, &mut replicas)
+            process_subscription_events(&state, sstate, &mut replicas, &hc)
                 .instrument(tracing::debug_span!("corrosion subscription events", %address))
                 .await
         };
@@ -313,12 +316,22 @@ async fn connect_and_sub(
 }
 
 /// Applies the events of the subscriptions until one of them ends.
+///
+/// Marks `hc` healthy once every replica is synced.
 async fn process_subscription_events(
     state: &State,
     mut subs: SubState,
     replicas: &mut Replicas,
+    hc: &HealthCheck,
 ) -> crate::Result<()> {
+    let mut healthy = false;
+
     loop {
+        if !healthy && replicas.is_synced() {
+            healthy = true;
+            hc.store(true, atomic::Ordering::Relaxed);
+        }
+
         let mut subm = SubMetrics {
             total_events: 0,
             failures: 0,

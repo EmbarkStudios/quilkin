@@ -115,10 +115,15 @@ pub(crate) async fn update_leader_lock(
     Ok(())
 }
 
+/// Stores the filters of the `ConfigMap` `quilkin.yaml` entry.
+///
+/// If `resolve_pending`, a missing `ConfigMap`, or one without filters, resolves
+/// a pending filter chain as empty.
 pub fn update_filters_from_configmap(
     client: kube::Client,
     namespace: impl AsRef<str>,
     filters: config::filter::FilterChainConfig,
+    resolve_pending: bool,
 ) -> impl Stream<Item = crate::Result<(), eyre::Error>> {
     async_stream::stream! {
         let mut cmap = None;
@@ -148,6 +153,9 @@ pub fn update_filters_from_configmap(
                     if let Some(cmap) = cmap.take() {
                         cmap
                     } else {
+                        if resolve_pending {
+                            filters.resolve_pending();
+                        }
                         yield Ok(());
                         continue;
                     }
@@ -172,6 +180,8 @@ pub fn update_filters_from_configmap(
             {
                 metrics::k8s::filters(true);
                 filters.store(de_filters);
+            } else if resolve_pending {
+                filters.resolve_pending();
             }
 
             yield Ok(());
