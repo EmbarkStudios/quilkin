@@ -73,8 +73,7 @@ async fn list_endpoints(State(state): State<HttpState>) -> Json<Vec<Endpoint>> {
     let clusters = state.clusters.read();
     let endpoints: Vec<Endpoint> = clusters
         .get(&None)
-        .map(|es| es.endpoint_iter().collect())
-        .unwrap_or_default();
+        .map_or_default(|es| es.endpoint_iter().collect());
     Json(endpoints)
 }
 
@@ -86,8 +85,7 @@ async fn upsert_endpoint(
         // Collect first to release the DashMap read lock before calling insert_default.
         let mut endpoints: BTreeSet<Endpoint> = clusters
             .get(&None)
-            .map(|es| es.endpoint_iter().collect())
-            .unwrap_or_default();
+            .map_or_default(|es| es.endpoint_iter().collect());
         endpoints.replace(endpoint);
         clusters.insert_default(endpoints);
     });
@@ -102,8 +100,7 @@ async fn bulk_add_endpoints(
     state.clusters.modify(|clusters| {
         let mut endpoints: BTreeSet<Endpoint> = clusters
             .get(&None)
-            .map(|es| es.endpoint_iter().collect())
-            .unwrap_or_default();
+            .map_or_default(|es| es.endpoint_iter().collect());
         for ep in incoming {
             endpoints.replace(ep);
         }
@@ -122,8 +119,7 @@ async fn remove_endpoint(
     state.clusters.modify(|clusters| {
         let endpoints: BTreeSet<Endpoint> = clusters
             .get(&None)
-            .map(|es| es.endpoint_iter().filter(|ep| ep.address != addr).collect())
-            .unwrap_or_default();
+            .map_or_default(|es| es.endpoint_iter().filter(|ep| ep.address != addr).collect());
         clusters.insert_default(endpoints);
     });
     StatusCode::OK
@@ -156,14 +152,11 @@ async fn remove_endpoints(
         }
         Some(Json(addrs)) => {
             let to_remove: std::collections::HashSet<_> = addrs.into_iter().collect();
-            let remaining: BTreeSet<Endpoint> = clusters
-                .get(&None)
-                .map(|es| {
-                    es.endpoint_iter()
-                        .filter(|ep| !to_remove.contains(&ep.address))
-                        .collect()
-                })
-                .unwrap_or_default();
+            let remaining: BTreeSet<Endpoint> = clusters.get(&None).map_or_default(|es| {
+                es.endpoint_iter()
+                    .filter(|ep| !to_remove.contains(&ep.address))
+                    .collect()
+            });
             clusters.insert_default(remaining);
         }
     });
@@ -513,8 +506,7 @@ mod tests {
         let clusters = config.dyn_cfg.clusters().unwrap().read();
         let stored: Vec<Endpoint> = clusters
             .get(&None)
-            .map(|es| es.endpoint_iter().collect())
-            .unwrap_or_default();
+            .map_or_default(|es| es.endpoint_iter().collect());
         assert_eq!(stored.len(), 1);
         assert_eq!(stored[0].address, ep.address);
     }

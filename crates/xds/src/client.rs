@@ -272,6 +272,7 @@ impl<C: ServiceClient> Client<C> {
 }
 
 impl MdsClient {
+    #[allow(clippy::result_large_err)]
     pub async fn delta_stream<C: crate::config::Configuration>(
         self,
         config: Arc<C>,
@@ -618,8 +619,7 @@ pub async fn delta_subscribe<C: crate::config::Configuration>(
                 let control_plane_identifier = first
                     .control_plane
                     .as_ref()
-                    .map(|cp| cp.identifier.clone())
-                    .unwrap_or_default();
+                    .map_or_default(|cp| cp.identifier.clone());
 
                 if first.type_url != "ignore-me" {
                     crate::metrics::errors_total(KIND_CLIENT, "unexpected").inc();

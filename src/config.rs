@@ -24,7 +24,6 @@ use std::{
     time::Duration,
 };
 
-use base64_serde::base64_serde_type;
 use once_cell::sync::Lazy;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -81,7 +80,6 @@ impl LeaderLock {
 
 pub type BadNodeInformer = tokio::sync::mpsc::UnboundedSender<std::net::SocketAddr>;
 
-base64_serde_type!(pub Base64Standard, base64::engine::general_purpose::STANDARD);
 #[derive(Clone)]
 #[cfg_attr(test, derive(Debug))]
 pub struct Config {
@@ -720,7 +718,7 @@ impl Config {
                                     value: &crate::net::cluster::EndpointSet|
                      -> crate::Result<()> {
                         let version = value.version().to_string();
-                        let key_s = key.as_ref().map(|k| k.to_string()).unwrap_or_default();
+                        let key_s = key.as_ref().map_or_default(|k| k.to_string());
 
                         if client_state.version_matches(&key_s, &version) {
                             return Ok(());

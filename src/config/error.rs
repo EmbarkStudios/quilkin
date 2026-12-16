@@ -18,12 +18,10 @@
 #[error("{field} has invalid value{clarification}{examples}",
     clarification = clarification
                     .as_ref()
-                    .map(|v| format!(": {}", v))
-                    .unwrap_or_default(),
+                    .map_or_default(|v| format!(": {}", v)),
     examples = examples
                     .as_ref()
-                    .map(|v| format!(": {}", v.join(", ")))
-                    .unwrap_or_default(),
+                    .map_or_default(|v| format!(": {}", v.join(", "))),
 
     )]
 pub struct ValueInvalidArgs {

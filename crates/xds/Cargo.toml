@@ -3,8 +3,7 @@ name = "quilkin-xds"
 publish = false
 version.workspace = true
 description = "Quilkin is a non-transparent UDP proxy specifically designed for use with large scale multiplayer dedicated game server deployments, to ensure security, access control, telemetry data, metrics and more."
-homepage = "https://github.com/EmbarkStudios/quilkin"
-repository = "https://github.com/EmbarkStudios/quilkin"
+repository.workspace = true
 edition.workspace = true
 license.workspace = true
 
@@ -44,3 +43,6 @@ x509-parser.workspace = true
 url.workspace = true
 http = "1.4.0"
 tower = { workspace = true, features = ["tokio", "tracing"] }
+
+[lints]
+workspace = true

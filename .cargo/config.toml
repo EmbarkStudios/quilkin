@@ -1,12 +1,8 @@
 [target.'cfg(target_arch = "x86_64")']
-rustflags = [
-    "-Ctarget-feature=+aes,+avx2",
-]
+rustflags = ["-Ctarget-feature=+aes,+avx2"]
 
 [target.'cfg(target_arch = "aarch64")']
-rustflags = [
-    "-Ctarget-feature=+aes,+neon",
-]
+rustflags = ["-Ctarget-feature=+aes,+neon"]
 
 [target.'cfg(all())']
 rustflags = [
@@ -29,7 +25,6 @@ rustflags = [
     "-Wclippy::flat_map_option",
     "-Wclippy::float_cmp_const",
     "-Wclippy::fn_params_excessive_bools",
-    "-Wclippy::from_iter_instead_of_collect",
     "-Wclippy::if_let_mutex",
     "-Wclippy::implicit_clone",
     "-Wclippy::imprecise_flops",
