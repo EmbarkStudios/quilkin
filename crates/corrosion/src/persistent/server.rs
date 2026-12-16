@@ -474,8 +474,7 @@ mod v1_impl {
 
                 // Only runtime shutdown cancels the writer, which also
                 // cancels this task
-                let never: std::convert::Infallible = std::future::pending().await;
-                match never {}
+                let _never: std::convert::Infallible = std::future::pending().await;
             }
         };
 

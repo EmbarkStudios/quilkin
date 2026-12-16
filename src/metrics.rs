@@ -1238,11 +1238,7 @@ pub(crate) fn apply_clusters(clusters: &crate::config::Watch<crate::net::Cluster
 
     let mut current = std::collections::HashSet::with_capacity(clusters.len());
     for entry in clusters.iter() {
-        let label = entry
-            .key()
-            .as_ref()
-            .map(|key| key.to_string())
-            .unwrap_or_default();
+        let label = entry.key().as_ref().map_or_default(|key| key.to_string());
         crate::net::cluster::active_endpoints(&label).set(entry.value().len() as i64);
         current.insert(label);
     }

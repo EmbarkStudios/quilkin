@@ -188,11 +188,7 @@ pub(crate) fn report_certificate(subject: &str, cert: &[u8]) {
     };
 
     let expires_in = parsed.validity().time_to_expiration();
-    expiry_seconds(subject).set(
-        expires_in
-            .map(|left| left.whole_seconds())
-            .unwrap_or_default(),
-    );
+    expiry_seconds(subject).set(expires_in.map_or_default(|left| left.whole_seconds()));
 
     tracing::info!(
         %subject,

@@ -224,7 +224,7 @@ impl From<ConvertProtoConfigError> for CreationError {
 #[derive(Debug, Eq, PartialEq, thiserror::Error)]
 #[error(
     "{}failed to convert protobuf config: {}",
-    self.field.as_ref().map(|f| format!("Field `{f}`")).unwrap_or_default(),
+    self.field.as_ref().map_or_default(|f| format!("Field `{f}`")),
     reason
 )]
 pub struct ConvertProtoConfigError {

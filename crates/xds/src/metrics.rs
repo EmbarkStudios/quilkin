@@ -34,15 +34,18 @@ static mut REGISTRY: Option<&'static Registry> = None;
 
 /// Sets the [`Registry`] containing all the metrics registered in xDS.
 pub fn set_registry(registry: &'static Registry) {
-    REGISTRY_ONCE.call_once(|| unsafe {
-        REGISTRY = Some(registry);
-    });
+    REGISTRY_ONCE.call_once(||
+        // SAFETY: Protected by parking_lot::Once
+        unsafe {
+            REGISTRY = Some(registry);
+        });
 }
 
 /// Returns the [`Registry`] containing all the metrics registered in xDS.
 #[inline]
 #[track_caller]
 pub fn registry() -> &'static Registry {
+    // SAFETY: Protected by parking_lot::Once
     unsafe { REGISTRY }.expect("set_registry must be called")
 }
 

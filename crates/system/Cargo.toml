@@ -3,8 +3,7 @@ name = "quilkin-system"
 publish = false
 version.workspace = true
 description = "Quilkin is a non-transparent UDP proxy specifically designed for use with large scale multiplayer dedicated game server deployments, to ensure security, access control, telemetry data, metrics and more."
-homepage = "https://github.com/EmbarkStudios/quilkin"
-repository = "https://github.com/EmbarkStudios/quilkin"
+repository.workspace = true
 edition.workspace = true
 license.workspace = true
 
@@ -16,10 +15,16 @@ sockets = ["dep:socket2"]
 [dependencies]
 axum = { workspace = true, optional = true }
 futures = { workspace = true, optional = true }
-hyper-util = { workspace = true, optional = true, features = ["http1", "http2"] }
+hyper-util = { workspace = true, optional = true, features = [
+    "http1",
+    "http2",
+] }
 once_cell.workspace = true
 prometheus-client.workspace = true
 socket2 = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 tower = { workspace = true, optional = true }
 tracing.workspace = true
+
+[lints]
+workspace = true

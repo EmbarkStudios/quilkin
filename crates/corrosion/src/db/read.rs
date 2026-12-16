@@ -159,8 +159,10 @@ pub fn deserialize_vector(s: Option<&str>, dim: usize) -> eyre::Result<Vec<f64>>
     );
 
     Ok(bytes
-        .chunks_exact(std::mem::size_of::<f64>())
-        .map(|chunk| f64::from_le_bytes(chunk.try_into().expect("chunked by size")))
+        .as_chunks::<{ std::mem::size_of::<f64>() }>()
+        .0
+        .iter()
+        .map(|chunk| f64::from_le_bytes(*chunk))
         .collect())
 }
 
