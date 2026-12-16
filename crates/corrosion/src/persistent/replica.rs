@@ -55,6 +55,13 @@ impl<K: Eq + Hash + Clone> Replica<K> {
             .map(|(matcher, change)| ResumePoint::new(matcher, change))
     }
 
+    /// Whether the store holds the query's rows: the stream resumed, or its
+    /// snapshot ended.
+    #[inline]
+    pub fn is_synced(&self) -> bool {
+        self.matcher.is_some() && self.snapshot.is_none()
+    }
+
     /// Starts a stream from `matcher`. A snapshot discards the resume point.
     pub fn start(&mut self, matcher: Uuid, start: StreamStart) {
         let resumed = start == StreamStart::Resumed && self.matcher == Some(matcher);

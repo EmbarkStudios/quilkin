@@ -1459,6 +1459,10 @@ impl Service {
 
             async fn update_filters(btx: &BroadcastingTransactor, filters: &mut CachedFilterChain) {
                 let filters = filters.load();
+                // A pending chain serializes as empty
+                if filters.is_pending() {
+                    return;
+                }
                 let serialized =
                     serde_json::to_string(&filters).expect("failed to serialize filter chain");
                 let mut statement = corrosion::SmallVec::<[_; 1]>::new();

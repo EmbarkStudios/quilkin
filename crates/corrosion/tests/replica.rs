@@ -128,3 +128,24 @@ fn resume_point_follows_the_matcher() {
     replica.start(first, StreamStart::Snapshot);
     assert_eq!(replica.resume_point(), None);
 }
+
+/// A replica is synced once its snapshot ends, or on resuming.
+#[test]
+fn synced_after_snapshot_or_resume() {
+    let matcher = Uuid::from_u128(1);
+    let mut store = KeyStore::default();
+    let mut replica = Replica::default();
+    assert!(!replica.is_synced());
+
+    replica.start(matcher, StreamStart::Snapshot);
+    apply(&mut replica, &mut store, vec![row(1)]);
+    assert!(!replica.is_synced());
+    apply(&mut replica, &mut store, vec![end_of_query(1)]);
+    assert!(replica.is_synced());
+
+    replica.start(matcher, StreamStart::Snapshot);
+    assert!(!replica.is_synced());
+
+    replica.start(matcher, StreamStart::Resumed);
+    assert!(replica.is_synced());
+}

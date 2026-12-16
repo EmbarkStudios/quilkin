@@ -728,6 +728,7 @@ impl Providers {
 
         let agones_enabled = self.agones_enabled;
         let k8s_enabled = self.k8s_enabled;
+        let resolve_pending = !self.filters_from_remote();
         let k8s_leader_election = self.k8s_leader_election;
         let k8s_leader_id = self.k8s_leader_id.clone().unwrap_or_else(|| config.id());
         let k8s_leader_lease_name = self.k8s_leader_lease_name.clone();
@@ -779,6 +780,7 @@ impl Providers {
                                     client.clone(),
                                     k8s_namespace.clone(),
                                     fc.clone(),
+                                    resolve_pending,
                                 ),
                             ))
                         } else {
@@ -1029,6 +1031,18 @@ impl Providers {
             .is_some_and(|_cm| !self.corrosion_endpoints.is_empty())
     }
 
+    pub fn corrosion_pull_enabled(&self) -> bool {
+        self.corrosion_enabled() && matches!(self.corrosion_mode, Some(CorrosionMode::Pull))
+    }
+
+    /// Whether the filter chain is received from a management server.
+    ///
+    /// If not, a file or `ConfigMap` without filters resolves a pending chain as
+    /// empty.
+    fn filters_from_remote(&self) -> bool {
+        self.grpc_pull_enabled() || self.corrosion_pull_enabled()
+    }
+
     pub fn http_enabled(&self) -> bool {
         self.http_enabled
     }
@@ -1057,7 +1071,7 @@ impl Providers {
 
         // The cluster map can arrive before the filter chain, so populate with
         // FilterChain::pending() to drop packets until the filter chain has arrived
-        if self.grpc_pull_enabled() {
+        if self.filters_from_remote() || self.fs_enabled() || self.k8s_enabled() {
             config
                 .dyn_cfg
                 .typemap
@@ -1219,6 +1233,7 @@ impl Providers {
                     let path = self.fs_path.clone();
                     let health_check = health_check.clone();
                     let locality = locality.clone();
+                    let resolve_pending = !self.filters_from_remote();
 
                     move || {
                         fs::watch(
@@ -1226,6 +1241,7 @@ impl Providers {
                             health_check.clone(),
                             path.clone(),
                             locality.clone(),
+                            resolve_pending,
                         )
                     }
                 },
@@ -1305,19 +1321,22 @@ mod tests {
         config.dyn_cfg.filters().unwrap().load().is_pending()
     }
 
+    /// Client packets are dropped until a provider stores the filter chain.
     #[test]
-    fn grpc_pull_provider_starts_with_pending_filters() {
-        let providers =
+    fn providers_of_the_filter_chain_start_it_pending() {
+        let grpc_pull =
             Providers::default().grpc_pull_endpoints([tonic::transport::Endpoint::from_static(
                 "http://127.0.0.1:7800",
             )]);
+        let corrosion_pull = Providers::default()
+            .corrosion_endpoints([EndpointAddress::from((std::net::Ipv4Addr::LOCALHOST, 7901))])
+            .corrosion_mode(CorrosionMode::Pull);
 
-        assert!(filters_are_pending(&providers));
-    }
+        for providers in [grpc_pull, corrosion_pull, Providers::default().fs()] {
+            assert!(filters_are_pending(&providers));
+        }
 
-    #[test]
-    fn standalone_provider_starts_with_not_pending_filters() {
-        assert!(!filters_are_pending(&Providers::default().fs()));
+        assert!(!filters_are_pending(&Providers::default().agones()));
     }
 
     /// tonic refuses an `https` endpoint carrying no TLS configuration, so a
