@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["CorrosionMode"],"mod":["push"]};
+window.SIDEBAR_ITEMS = {"enum":["CorrosionMode"],"mod":["push"],"struct":["ServerStore"]};

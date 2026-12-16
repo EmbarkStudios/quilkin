@@ -1,1 +1,1 @@
-window.SIDEBAR_ITEMS = {"enum":["EndpointSetUpdateAction"],"mod":["proto"],"struct":["ClusterMap","ClusterMapDeser","ClusterUpdateBatcher","Destination","EndpointSet","EndpointSetVersion","EndpointSetWriteGuard","Token","TokenHash"],"type":["TokenAddressMap"]};
+window.SIDEBAR_ITEMS = {"enum":["EndpointSetUpdateAction"],"mod":["proto"],"struct":["ClusterMap","ClusterMapDeser","ClusterUpdateBatcher","CorrosionWriter","Destination","EndpointSet","EndpointSetVersion","EndpointSetWriteGuard","Token","TokenHash"],"type":["TokenAddressMap"]};
