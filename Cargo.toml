@@ -103,7 +103,7 @@ ipnetwork = { version = "0.21.1", features = [
 kube-lease-manager.workspace = true
 k8s-openapi.workspace = true
 maxminddb = "0.33.0"
-notify = "8.2"
+notify = "9.0"
 num_cpus = "1.17.0"
 mimalloc = { version = "0.1.48", optional = true }
 ndarray.workspace = true
