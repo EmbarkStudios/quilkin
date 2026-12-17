@@ -243,7 +243,7 @@ futures-util = "0.3.31"
 governor = { version = "0.10.4", features = ["std"] }
 hyper-util = { version = "0.1", features = ["client", "client-legacy"] }
 jemalloc_pprof = { version = "0.9", features = ["symbolize"] }
-kube = { version = "4.2", features = [
+kube = { version = "5.3", features = [
     "runtime",
     "rustls-tls",
     "client",
