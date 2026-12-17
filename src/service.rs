@@ -1465,16 +1465,10 @@ impl Service {
                 }
                 let serialized =
                     serde_json::to_string(&filters).expect("failed to serialize filter chain");
-                let mut statement = corrosion::SmallVec::<[_; 1]>::new();
-                {
-                    let mut fdb = corrosion::db::write::Filter(&mut statement);
-                    fdb.upsert(&serialized);
-                }
-
-                let statement = statement.pop().unwrap();
+                let statement = corrosion::db::write::Filter::upsert(&serialized);
                 let res = btx
                     .with_full_recovery(None, |tx| {
-                        corrosion::db::write::exec_single_interruptible(tx, &statement).map_err(
+                        corrosion::db::write::exec_heap_interruptible(tx, &statement).map_err(
                             |source| corrosion::types::agent::ChangeError::Rusqlite {
                                 source,
                                 actor_id: Some(btx.actor_id()),
@@ -1534,14 +1528,32 @@ impl Service {
                     .with_full_recovery(None, |tx| {
                         let mut rows = 0;
                         for statement in &statements {
-                            rows += corrosion::db::write::exec_single_interruptible(tx, statement)
-                                .map_err(|source| {
-                                    corrosion::types::agent::ChangeError::Rusqlite {
-                                        source,
-                                        actor_id: Some(btx.actor_id()),
-                                        version: None,
-                                    }
-                                })?;
+                            #[inline]
+                            pub fn exec_single_interruptible(
+                                tx: &corrosion::external::InterruptibleTransaction<
+                                    corrosion::external::rusqlite::Transaction<'_>,
+                                >,
+                                statement: &corrosion::sql::Statement,
+                            ) -> Result<usize, corrosion::external::rusqlite::Error>
+                            {
+                                let mut prepped = tx.prepare_cached(statement.query())?;
+                                match statement {
+                                    corrosion::sql::Statement::Simple(_) => prepped.execute([]),
+                                    corrosion::sql::Statement::WithParams(_, params) => prepped
+                                        .execute(corrosion::external::rusqlite::params_from_iter(
+                                            params,
+                                        )),
+                                    _ => unreachable!(),
+                                }
+                            }
+
+                            rows += exec_single_interruptible(tx, statement).map_err(|source| {
+                                corrosion::types::agent::ChangeError::Rusqlite {
+                                    source,
+                                    actor_id: Some(btx.actor_id()),
+                                    version: None,
+                                }
+                            })?;
                         }
                         Ok(rows)
                     })
@@ -1607,8 +1619,8 @@ impl Service {
                     tokio::select! {
                         _ = interval.tick() => {
                             let statements = [
-                                corrosion::db::write::Server::<0>::reap_old(reap_time),
-                                corrosion::db::write::Node::<0>::reap_old(reap_time),
+                                corrosion::db::write::Server::reap_old(reap_time),
+                                corrosion::db::write::Node::reap_old(reap_time),
                             ];
 
                             let res = btx
@@ -1621,12 +1633,12 @@ impl Service {
                                         }
                                     };
 
-                                    let servers = corrosion::db::write::exec_single_interruptible(
+                                    let servers = corrosion::db::write::exec_heap_interruptible(
                                         tx,
                                         &statements[0],
                                     )
                                     .map_err(failed)?;
-                                    let nodes = corrosion::db::write::exec_single_interruptible(
+                                    let nodes = corrosion::db::write::exec_heap_interruptible(
                                         tx,
                                         &statements[1],
                                     )

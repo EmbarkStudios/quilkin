@@ -1,9 +1,9 @@
 //! The local copy of the rows of a subscribed query.
 
 use crate::{
-    api::{QueryEvent, SqliteValue, sqlite::ChangeType},
     persistent::SubMetrics,
     pubsub::{ChangeId, ResumePoint, StreamStart, SubscriptionStream},
+    sql::{QueryEvent, SqliteValue, sqlite::ChangeType},
 };
 use std::{collections::HashSet, hash::Hash};
 use uuid::Uuid;

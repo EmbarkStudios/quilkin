@@ -4,8 +4,7 @@
 use crate::{
     Clock, Peer,
     api::Statement,
-    db,
-    db::SplitPoolReadExt,
+    db::{self, SplitPoolReadExt, write::HeapStatement},
     persistent::proto::{ExecResponse, ExecResult, v1 as p},
 };
 use corro_types::{
@@ -29,10 +28,34 @@ pub const DEFAULT_FULL_PURGE_COUNT: usize = 100;
 
 const MAX_WRITE_BATCH: usize = 64;
 
-struct PendingWrite<'bump> {
-    statements: Vec<Statement<'bump>, &'bump bumpalo::Bump>,
+type RawStatements = (*mut Statement<'static>, usize, usize);
+
+struct PendingWrite {
+    /// The bump allocator from which all of the memory in this batch has been allocated
+    alloc: bumpalo::Bump,
+    statements: RawStatements,
     start: Instant,
     response_tx: oneshot::Sender<ExecResponse>,
+}
+
+// SAFETY: Only used internally, we use a pointer to cheat lifetimes, and the pointer points to memory kept alive in ourselves
+unsafe impl Send for PendingWrite {}
+// SAFETY: Only used internally, the bump allocator that all the statements are allocated from is not itself Sync
+unsafe impl Sync for PendingWrite {}
+
+impl PendingWrite {
+    #[inline]
+    fn statements(&self) -> Vec<Statement<'_>, &bumpalo::Bump> {
+        // SAFETY: The pointer is allocated from the bump allocator we own
+        unsafe {
+            Vec::from_raw_parts_in(
+                self.statements.0,
+                self.statements.1,
+                self.statements.2,
+                &self.alloc,
+            )
+        }
+    }
 }
 
 /// Defers to [`db::is_disk_full`], which knows the shapes a full database
@@ -214,12 +237,12 @@ impl Transactor {
                 .immediate_transaction()
                 .map_err(|e| rusqlite_err(e, actor_id))?;
 
-            let tx = InterruptibleTransaction::new(tx, timeout, "local_changes");
+            let tx = InterruptibleTransaction::new(tx, timeout);
 
             tx.prepare_cached("SELECT crsql_set_ts(?)")
                 .and_then(|mut s| {
                     s.query_row([&ts], |row| {
-                        row.get_ref(0);
+                        row.get_ref(0)?;
                         Ok(())
                     })
                 })
@@ -280,14 +303,21 @@ impl BroadcastingTransactor {
     async fn commit_datacenter<const N: usize>(
         &self,
         peer: Peer,
-        dc: smallvec::SmallVec<[Statement; N]>,
+        dc: [HeapStatement; N],
         ok_msg: &'static str,
         err_msg: &'static str,
     ) {
         let id = self.actor_id();
         let res = self
             .with_full_recovery(None, move |tx| {
-                db::write::exec_interruptible(tx, &dc).map_err(|e| rusqlite_err(e, id))
+                for statement in &dc {
+                    let mut prepped = tx
+                        .prepare_cached(statement)
+                        .map_err(|e| rusqlite_err(e, id))?;
+                    prepped.execute([]).map_err(|e| rusqlite_err(e, id))?;
+                }
+
+                Ok(())
             })
             .await;
         match res {
@@ -306,17 +336,23 @@ impl super::server::DbMutator for BroadcastingTransactor {
         qcmp_port: u16,
         capabilities: quilkin_types::Capabilities,
     ) {
-        let mut node = smallvec::SmallVec::<[_; 1]>::new();
-        db::write::Node(&mut node).upsert(peer, qcmp_port, icao, capabilities);
-        self.commit_datacenter(peer, node, "node joined", "failed to insert node")
-            .await;
+        self.commit_datacenter(
+            peer,
+            [db::write::Node::upsert(peer, qcmp_port, icao, capabilities)],
+            "node joined",
+            "failed to insert node",
+        )
+        .await;
     }
 
     async fn connected(&self, peer: Peer, icao: IcaoCode, qcmp_port: u16) {
-        let mut dc = smallvec::SmallVec::<[_; 1]>::new();
-        db::write::Datacenter(&mut dc).insert(peer, qcmp_port, icao);
-        self.commit_datacenter(peer, dc, "peer added", "failed to insert dc")
-            .await;
+        self.commit_datacenter(
+            peer,
+            [db::write::Datacenter::insert(peer, qcmp_port, icao)],
+            "peer added",
+            "failed to insert dc",
+        )
+        .await;
     }
 
     async fn submit(
@@ -325,47 +361,11 @@ impl super::server::DbMutator for BroadcastingTransactor {
         statements: &[p::ServerChange],
     ) -> oneshot::Receiver<ExecResponse> {
         let start = Instant::now();
-
-        let mut v = smallvec::SmallVec::<[_; 32]>::new();
-        for s in statements {
-            match s {
-                p::ServerChange::Upsert(i) => {
-                    let mut srv = db::write::Server::for_peer(peer, &mut v);
-                    for i in i {
-                        srv.upsert(&i.endpoint, i.icao, &i.token);
-                    }
-                }
-                p::ServerChange::Remove(r) => {
-                    let mut srv = db::write::Server::for_peer(peer, &mut v);
-                    for r in r {
-                        srv.remove_immediate(r);
-                    }
-                }
-                p::ServerChange::Update(u) => {
-                    let mut srv = db::write::Server::for_peer(peer, &mut v);
-                    for u in u {
-                        srv.update(&u.endpoint, u.icao, u.token.as_ref());
-                    }
-                }
-                p::ServerChange::UpdateMutator(mu) => {
-                    let mut dc = db::write::Datacenter(&mut v);
-                    dc.update(peer, mu.qcmp_port, mu.icao);
-                }
-            }
-        }
-
         let (response_tx, response_rx) = oneshot::channel();
-        if let Err(tokio::sync::mpsc::error::SendError(pw)) = self
-            .write_tx
-            .send(PendingWrite {
-                statements: v,
-                start,
-                response_tx,
-            })
-            .await
-        {
+
+        let Ok(permit) = self.write_tx.reserve().await else {
             tracing::error!(%peer, "write coalescer channel closed");
-            drop(pw.response_tx.send(ExecResponse {
+            drop(response_tx.send(ExecResponse {
                 results: vec![ExecResult::Error {
                     error: "write coalescer unavailable".into(),
                 }],
@@ -373,23 +373,71 @@ impl super::server::DbMutator for BroadcastingTransactor {
                 version: None,
                 actor_id: Some(self.actor_id().to_string()),
             }));
+
+            return response_rx;
+        };
+
+        let alloc = bumpalo::Bump::new();
+        let mut bm = db::write::BulkMutation::new(&alloc);
+
+        for s in statements {
+            match s {
+                p::ServerChange::Upsert(i) => {
+                    let mut srv = bm.server_for_peer(peer);
+                    for i in i {
+                        srv.upsert(&i.endpoint, i.icao, &i.token);
+                    }
+                }
+                p::ServerChange::Remove(r) => {
+                    let mut srv = bm.server_for_peer(peer);
+                    for r in r {
+                        srv.remove_immediate(r);
+                    }
+                }
+                p::ServerChange::Update(u) => {
+                    let mut srv = bm.server_for_peer(peer);
+                    for u in u {
+                        srv.update(&u.endpoint, u.icao, u.token.as_ref());
+                    }
+                }
+                p::ServerChange::UpdateMutator(mu) => {
+                    let mut dc = bm.datacenter();
+                    dc.update(peer, mu.qcmp_port, mu.icao);
+                }
+            }
         }
+
+        let decon = bm.take().into_raw_parts_with_allocator();
+        let statements = (decon.0.cast(), decon.1, decon.2);
+
+        permit.send(PendingWrite {
+            alloc,
+            statements,
+            start,
+            response_tx,
+        });
 
         response_rx
     }
 
     async fn disconnected(&self, peer: Peer) {
-        let mut dc = smallvec::SmallVec::<[_; 2]>::new();
-        db::write::Datacenter(&mut dc).remove(peer, None);
-        self.commit_datacenter(peer, dc, "peer removed", "failed to remove dc")
-            .await;
+        self.commit_datacenter(
+            peer,
+            db::write::Datacenter::remove(peer, None),
+            "peer removed",
+            "failed to remove dc",
+        )
+        .await;
     }
 
     async fn left(&self, peer: Peer) {
-        let mut node = smallvec::SmallVec::<[_; 1]>::new();
-        db::write::Node(&mut node).remove(peer);
-        self.commit_datacenter(peer, node, "node left", "failed to remove node")
-            .await;
+        self.commit_datacenter(
+            peer,
+            [db::write::Node::remove(peer)],
+            "node left",
+            "failed to remove node",
+        )
+        .await;
     }
 }
 
@@ -454,12 +502,13 @@ fn exec_request(
     req: &PendingWrite,
     actor_id: ActorId,
 ) -> Result<Vec<ExecResult>, ChangeError> {
-    let mut results = Vec::with_capacity(req.statements.len());
+    let statements = req.statements();
+    let mut results = Vec::with_capacity(statements.len());
 
     tx.execute_batch("SAVEPOINT request")
         .map_err(|e| rusqlite_err(e, actor_id))?;
 
-    for stmt in &req.statements {
+    for stmt in &statements {
         match db::write::exec_single_interruptible(tx, stmt) {
             Ok(rows_affected) => {
                 results.push(ExecResult::Execute {
@@ -487,14 +536,16 @@ fn exec_request(
 }
 
 async fn write_loop(txr: Transactor, mut rx: tokio::sync::mpsc::Receiver<PendingWrite>) {
+    let mut batch = Vec::with_capacity(MAX_WRITE_BATCH);
+
     while let Some(first) = rx.recv().await {
         // coalesce: drain any concurrently queued writes into the same transaction
-        let mut batch = vec![first];
-        while batch.len() < MAX_WRITE_BATCH {
-            match rx.try_recv() {
-                Ok(r) => batch.push(r),
-                Err(_) => break,
-            }
+        batch.push(first);
+
+        while batch.len() < MAX_WRITE_BATCH
+            && let Ok(pw) = rx.try_recv()
+        {
+            batch.push(pw);
         }
 
         let id = txr.actor_id();
@@ -516,7 +567,7 @@ async fn write_loop(txr: Transactor, mut rx: tokio::sync::mpsc::Receiver<Pending
                     ?elapsed,
                     "committed coalesced write batch"
                 );
-                for (req, req_results) in batch.into_iter().zip(all_results) {
+                for (req, req_results) in batch.drain(..).zip(all_results) {
                     drop(req.response_tx.send(ExecResponse {
                         results: req_results,
                         time: req.start.elapsed().as_secs_f64(),
@@ -527,7 +578,7 @@ async fn write_loop(txr: Transactor, mut rx: tokio::sync::mpsc::Receiver<Pending
             }
             Err(e) => {
                 tracing::error!(%e, batch_size = batch.len(), "write batch failed");
-                for req in batch {
+                for req in batch.drain(..) {
                     drop(req.response_tx.send(ExecResponse {
                         results: vec![ExecResult::Error {
                             error: e.to_string(),

@@ -2,12 +2,14 @@
 
 use crate::{
     Peer,
-    api::{SqliteParam, Statement, to_vec},
+    api::{SqliteParam, Statement},
 };
-use bumpalo::Bump;
+pub use bumpalo::Bump;
 use quilkin_types::{AddressKind, Endpoint, IcaoCode, Token};
 use rusqlite::Transaction;
 use sqlite_pool::InterruptibleTransaction;
+
+pub type HeapStatement = String;
 
 pub trait ToSqlParam<'bump> {
     fn to_sql(&self, alloc: &'bump Bump) -> SqliteParam<'bump>;
@@ -97,6 +99,11 @@ pub struct BulkMutation<'bump> {
 }
 
 impl<'bump> BulkMutation<'bump> {
+    pub fn new(alloc: &'bump Bump) -> Self {
+        let statements = Vec::new_in(alloc);
+        Self { alloc, statements }
+    }
+
     #[inline]
     pub fn server_for_peer(&mut self, peer: Peer) -> Server<'_, 'bump> {
         Server {
@@ -115,13 +122,16 @@ impl<'bump> BulkMutation<'bump> {
     }
 
     #[inline]
-    pub fn upsert_filter(&mut self, filter_config: &str) {
-        self.statements.push(
-            Statement::Parameterized(
-                "INSERT INTO filter (id,filter) VALUES (9999,?) ON CONFLICT(id) DO UPDATE SET filter = excluded.filter",
-                bvec!(self.alloc, [SqliteParam::Text(to_vec(self.alloc, filter_config.as_bytes()))]),
-            )
-        );
+    pub fn datacenter(&mut self) -> Datacenter<'_, 'bump> {
+        Datacenter {
+            alloc: self.alloc,
+            statements: &mut self.statements,
+        }
+    }
+
+    #[inline]
+    pub fn take(self) -> Vec<Statement<'bump>, &'bump Bump> {
+        self.statements
     }
 }
 
@@ -237,10 +247,10 @@ impl<'tx, 'bump> Server<'tx, 'bump> {
     /// Create a statement to remove servers with no contributors whose last update is older than the specified duration
     /// from the current point in time
     #[inline]
-    pub fn reap_old(max_age: std::time::Duration, alloc: &Bump) -> Statement<'_> {
-        Statement::Parameterized(
-            "DELETE FROM servers WHERE length(contributors) <= 1 AND unixepoch('now') - cont_update > ?",
-            bvec!(alloc, [SqliteParam::Integer(max_age.as_secs() as i64)]),
+    pub fn reap_old(max_age: std::time::Duration) -> HeapStatement {
+        format!(
+            "DELETE FROM servers WHERE length(contributors) <= 1 AND unixepoch('now') - cont_update > {}",
+            max_age.as_secs()
         )
     }
 }
@@ -254,6 +264,10 @@ fn encode_vector<'bump>(alloc: &'bump Bump, values: &[f64]) -> Vec<u8, &'bump Bu
     let mut blob = Vec::with_capacity_in(item_len * values.len(), alloc);
     let mut ptr = blob.as_mut_ptr();
 
+    // SAFETY: This is basically the same as https://docs.rs/data-encoding/latest/data_encoding/struct.Encoder.html
+    // except it works with the allocator API and unfortunately data-encoding only works with String
+    //
+    // We've preallocated the required capacity and properly set the length once we've finished writing all of the bytes
     unsafe {
         for value in values {
             data_encoding::BASE64_NOPAD.encode_mut(
@@ -281,35 +295,20 @@ pub struct Node<'tx, 'bump> {
 impl<'tx, 'bump> Node<'tx, 'bump> {
     #[inline]
     pub fn upsert(
-        &mut self,
         peer: Peer,
         qcmp: u16,
         icao: IcaoCode,
         capabilities: quilkin_types::Capabilities,
-    ) {
-        use std::io::Write as _;
-        let mut caps =
-            Vec::with_capacity_in(quilkin_types::Capabilities::MAX_STRING_LEN, self.alloc);
-        write!(&mut caps, "{capabilities}").unwrap();
-
-        self.statements.push(Statement::Parameterized(
+    ) -> HeapStatement {
+        format!(
             "INSERT INTO node (ip,port,icao,capabilities,joined)
-                VALUES (?,?,?,?,unixepoch('now'))
+                VALUES ('{peer}',{qcmp},'{icao}','{capabilities}',unixepoch('now'))
             ON CONFLICT(ip) DO UPDATE SET
                 port = excluded.port,
                 icao = excluded.icao,
                 capabilities = excluded.capabilities,
-                joined = unixepoch('now')",
-            bvec!(
-                self.alloc,
-                [
-                    peer.to_sql(self.alloc),
-                    SqliteParam::Integer(qcmp as _),
-                    icao.to_sql(self.alloc),
-                    SqliteParam::Text(caps),
-                ]
-            ),
-        ));
+                joined = unixepoch('now')"
+        )
     }
 
     /// Create a statement to record a node's solved coordinate.
@@ -349,11 +348,8 @@ impl<'tx, 'bump> Node<'tx, 'bump> {
 
     /// Create a statement to remove the specified node
     #[inline]
-    pub fn remove(&mut self, peer: Peer) {
-        self.statements.push(Statement::Parameterized(
-            "DELETE FROM node WHERE ip = ?",
-            bvec!(self.alloc, [peer.to_sql(self.alloc)]),
-        ));
+    pub fn remove(peer: Peer) -> HeapStatement {
+        format!("DELETE FROM node WHERE ip = '{peer}'")
     }
 
     /// Create a statement to remove nodes that have not refreshed within the
@@ -362,34 +358,28 @@ impl<'tx, 'bump> Node<'tx, 'bump> {
     /// Backstop for a row whose departure was never observed, which happens
     /// when the server holding the connection restarts rather than the node.
     #[inline]
-    pub fn reap_old(max_age: std::time::Duration, alloc: &Bump) -> Statement<'_> {
-        Statement::Parameterized(
-            "DELETE FROM node WHERE unixepoch('now') - joined > ?".into(),
-            bvec!(alloc, [SqliteParam::Integer(max_age.as_secs() as i64)]),
+    pub fn reap_old(max_age: std::time::Duration) -> HeapStatement {
+        format!(
+            "DELETE FROM node WHERE unixepoch('now') - joined > {}",
+            max_age.as_secs(),
         )
     }
 }
 
-pub struct Datacenter<'tx, 'bump>{alloc: &'bump Bump,
-statements: &'tx mut Vec<Statement<'bump>, &'bump Bump>,};
+pub struct Datacenter<'tx, 'bump> {
+    alloc: &'bump Bump,
+    statements: &'tx mut Vec<Statement<'bump>, &'bump Bump>,
+}
 
 impl<'tx, 'bump> Datacenter<'tx, 'bump> {
     #[inline]
-    pub fn insert(&mut self, peer: Peer, qcmp: u16, icao: IcaoCode) {
-        let params = bvec!(
-        self.alloc,
-            [peer.to_sql(self.alloc),
-            SqliteParam::Integer(qcmp as _),
-            icao.to_sql(self.alloc)]
-        );
-
-        self.statements.push(Statement::Parameterized(
-            "INSERT INTO dc (ip,port,icao) VALUES (?,?,?)
+    pub fn insert(peer: Peer, qcmp: u16, icao: IcaoCode) -> HeapStatement {
+        format!(
+            "INSERT INTO dc (ip,port,icao) VALUES ('{peer}',{qcmp},'{icao}')
             ON CONFLICT(ip) DO UPDATE SET
                 port = excluded.port,
                 icao = excluded.icao",
-            params,
-        ));
+        )
     }
 
     /// Create a statement to remove the specified peer
@@ -400,25 +390,19 @@ impl<'tx, 'bump> Datacenter<'tx, 'bump> {
     /// The time for the update can be specified, defaulting to `UtcDateTime::now`
     /// if not specified
     #[inline]
-    pub fn remove(&mut self, peer: Peer, update_time: Option<time::UtcDateTime>) {
+    pub fn remove(peer: Peer, update_time: Option<time::UtcDateTime>) -> [HeapStatement; 2] {
         let time = update_time.unwrap_or(time::UtcDateTime::now());
 
-        self.statements.push(Statement::Parameterized(
-            "UPDATE servers SET
-                contributors = jsonb_patch(contributors,json_object(?,NULL)),
-                cont_update = ?
-            WHERE EXISTS (SELECT 1 FROM json_each(servers.contributors) WHERE key = ?)",
-            bvec!(self.alloc, [
-                peer.to_sql(self.alloc),
-                SqliteParam::Integer(time.unix_timestamp()),
-                peer.to_sql(self.alloc),
-            ]
-        )));
-
-        self.statements.push(Statement::Parameterized(
-            "DELETE FROM dc WHERE rowid = (SELECT MIN(rowid) FROM dc WHERE ip = ?)",
-            bvec!(self.alloc, [peer.to_sql(self.alloc)]),
-        ));
+        [
+            format!(
+                "UPDATE servers SET
+                contributors = jsonb_patch(contributors,json_object('{peer}',NULL)),
+                cont_update = {}
+            WHERE EXISTS (SELECT 1 FROM json_each(servers.contributors) WHERE key = '{peer}')",
+                time.unix_timestamp(),
+            ),
+            format!("DELETE FROM dc WHERE rowid = (SELECT MIN(rowid) FROM dc WHERE ip = '{peer}')",),
+        ]
     }
 
     /// Create a statement to update one or more datacenter columns
@@ -459,6 +443,18 @@ impl<'tx, 'bump> Datacenter<'tx, 'bump> {
     }
 }
 
+pub struct Filter;
+
+impl Filter {
+    #[inline]
+    pub fn upsert(filter_config: &str) -> HeapStatement {
+        format!(
+            "INSERT INTO filter (id,filter) VALUES (9999,'{filter_config}') ON CONFLICT(id) DO UPDATE SET filter = excluded.filter",
+        )
+    }
+}
+
+#[inline]
 pub fn exec_interruptible(
     tx: &InterruptibleTransaction<Transaction<'_>>,
     statements: &[Statement<'_>],
@@ -481,6 +477,15 @@ pub fn exec_single_interruptible(
         Statement::Simple(_) => prepped.execute([]),
         Statement::Parameterized(_, params) => prepped.execute(rusqlite::params_from_iter(params)),
     }
+}
+
+#[inline]
+pub fn exec_heap_interruptible(
+    tx: &InterruptibleTransaction<Transaction<'_>>,
+    statement: &HeapStatement,
+) -> Result<usize, rusqlite::Error> {
+    let mut prepped = tx.prepare_cached(statement)?;
+    prepped.execute([])
 }
 
 #[cfg(test)]

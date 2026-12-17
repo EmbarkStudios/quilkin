@@ -824,7 +824,7 @@ dependencies = [
 [[package]]
 name = "consul-client"
 version = "0.2.0-alpha.0"
-source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#71c10d32efb619e07cdb5df445d033e9434c58cc"
+source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#a9c03ef97de514e0bcf769eb0d90888cfe77daba"
 dependencies = [
  "camino",
  "http",
@@ -883,7 +883,7 @@ checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 [[package]]
 name = "corro-api-types"
 version = "0.2.0-alpha.0"
-source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#71c10d32efb619e07cdb5df445d033e9434c58cc"
+source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#a9c03ef97de514e0bcf769eb0d90888cfe77daba"
 dependencies = [
  "camino",
  "compact_str",
@@ -902,7 +902,7 @@ dependencies = [
 [[package]]
 name = "corro-base-types"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#71c10d32efb619e07cdb5df445d033e9434c58cc"
+source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#a9c03ef97de514e0bcf769eb0d90888cfe77daba"
 dependencies = [
  "camino",
  "compact_str",
@@ -922,7 +922,7 @@ dependencies = [
 [[package]]
 name = "corro-types"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#71c10d32efb619e07cdb5df445d033e9434c58cc"
+source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#a9c03ef97de514e0bcf769eb0d90888cfe77daba"
 dependencies = [
  "antithesis_sdk",
  "arc-swap",
@@ -978,7 +978,7 @@ dependencies = [
 [[package]]
 name = "corro-utils"
 version = "0.1.0"
-source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#71c10d32efb619e07cdb5df445d033e9434c58cc"
+source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#a9c03ef97de514e0bcf769eb0d90888cfe77daba"
 dependencies = [
  "eyre",
  "tokio",
@@ -3888,7 +3888,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b570b25f7617e43d59005d0990ccb79e950a423952cea19671b7a876da390adf"
 dependencies = [
  "anyhow",
- "itertools 0.14.0",
+ "itertools 0.13.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -5108,7 +5108,7 @@ dependencies = [
 [[package]]
 name = "spawn"
 version = "0.1.0"
-source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#71c10d32efb619e07cdb5df445d033e9434c58cc"
+source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#a9c03ef97de514e0bcf769eb0d90888cfe77daba"
 dependencies = [
  "futures",
  "parking_lot",
@@ -5161,7 +5161,7 @@ dependencies = [
 [[package]]
 name = "sqlite-functions"
 version = "0.1.0"
-source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#71c10d32efb619e07cdb5df445d033e9434c58cc"
+source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#a9c03ef97de514e0bcf769eb0d90888cfe77daba"
 dependencies = [
  "rusqlite",
  "serde_json",
@@ -5170,9 +5170,8 @@ dependencies = [
 [[package]]
 name = "sqlite-pool"
 version = "0.1.0-alpha.0"
-source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#71c10d32efb619e07cdb5df445d033e9434c58cc"
+source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#a9c03ef97de514e0bcf769eb0d90888cfe77daba"
 dependencies = [
- "arc-swap",
  "deadpool",
  "metrics",
  "rusqlite",
@@ -5841,7 +5840,7 @@ dependencies = [
 [[package]]
 name = "tripwire"
 version = "0.1.0-alpha.0"
-source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#71c10d32efb619e07cdb5df445d033e9434c58cc"
+source = "git+https://github.com/EmbarkStudios/corrosion?branch=misc#a9c03ef97de514e0bcf769eb0d90888cfe77daba"
 dependencies = [
  "futures",
  "futures-util",

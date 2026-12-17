@@ -1,9 +1,10 @@
+use corrosion::sql::Statement;
 use quilkin_xds::config::Applied;
 use std::net::IpAddr;
 
 pub struct BridgeInner {
     tx: super::DbTx,
-    statements: Vec<corrosion::sql::Statement>,
+    statements: Vec<Statement>,
 }
 
 impl BridgeInner {
@@ -84,20 +85,24 @@ impl<'m> Bridge<'m> {
 
         let peer = corrosion::ip_to_peer(ip);
 
-        let mut sv = corrosion::SmallVec::<[_; 100]>::new();
-        {
-            let mut d = corrosion::db::write::Datacenter(&mut sv);
-            d.insert(peer, dc.qcmp_port, dc.icao_code);
-        }
+        bri.statements
+            .push(Statement::Simple(corrosion::db::write::Datacenter::insert(
+                peer,
+                dc.qcmp_port,
+                dc.icao_code,
+            )));
 
         // We may have inserted clusters already from this DC, if so, insert all of them
         if let Some(locality) = wsrv.locality_for_ip(ip)
             && let Some(endpoints) = wsrv.get(&Some(locality))
         {
-            let mut s = corrosion::db::write::Server::for_peer(peer, &mut sv);
+            let alloc = corrosion::db::write::Bump::new();
+            let mut btx = corrosion::db::write::BulkMutation::new(&alloc);
+
+            let mut srv = btx.server_for_peer(peer);
 
             for ep in endpoints.value().endpoint_iter() {
-                s.upsert(
+                srv.upsert(
                     &quilkin_types::Endpoint {
                         address: ep.address.host.clone(),
                         port: ep.address.port,
@@ -106,9 +111,9 @@ impl<'m> Bridge<'m> {
                     &ep.metadata.known.token,
                 );
             }
-        }
 
-        bri.statements.extend(sv);
+            bump_to_heap(btx.take(), &mut bri.statements);
+        }
     }
 
     pub fn remove_dc(&mut self, ip: IpAddr) {
@@ -124,13 +129,11 @@ impl<'m> Bridge<'m> {
 
         let peer = corrosion::ip_to_peer(ip);
 
-        let mut sv = corrosion::SmallVec::<[_; 2]>::new();
-        {
-            let mut d = corrosion::db::write::Datacenter(&mut sv);
-            d.remove(peer, None);
-        }
-
-        bri.statements.extend(sv);
+        bri.statements.extend(
+            corrosion::db::write::Datacenter::remove(peer, None)
+                .into_iter()
+                .map(|s| Statement::Simple(s)),
+        );
     }
 
     /// Drops an agent whose stream closed, in memory and in the database
@@ -167,16 +170,18 @@ impl<'m> Bridge<'m> {
 
         let peer = corrosion::ip_to_peer(ip);
 
-        let mut statements = corrosion::SmallVec::<[_; 100]>::new();
+        let alloc = corrosion::db::write::Bump::new();
+        let mut btx = corrosion::db::write::BulkMutation::new(&alloc);
+
         {
-            let mut stx = corrosion::db::write::Server::for_peer(peer, &mut statements);
+            let mut srv = btx.server_for_peer(peer);
 
             for rm_srv in es.into_endpoints() {
-                stx.remove_deferred(&rm_srv);
+                srv.remove_deferred(&rm_srv);
             }
         }
 
-        bri.statements.extend(statements);
+        bump_to_heap(btx.take(), &mut bri.statements);
     }
 
     pub fn apply_changes(
@@ -209,19 +214,46 @@ impl<'m> Bridge<'m> {
             tracing::debug!(%peer, "applying endpoints for an unknown datacenter");
         }
 
-        let mut statements = corrosion::SmallVec::<[_; 100]>::new();
-        {
-            let mut stx = corrosion::db::write::Server::for_peer(peer, &mut statements);
+        let alloc = corrosion::db::write::Bump::new();
+        let mut btx = corrosion::db::write::BulkMutation::new(&alloc);
+        let mut stx = btx.server_for_peer(peer);
 
-            for rm_srv in rm {
-                stx.remove_deferred(&rm_srv);
-            }
-
-            for (ep, tok) in up {
-                stx.upsert(&ep, icao, &tok);
-            }
+        for rm_srv in rm {
+            stx.remove_deferred(&rm_srv);
         }
 
-        bri.statements.extend(statements);
+        for (ep, tok) in up {
+            stx.upsert(&ep, icao, &tok);
+        }
+
+        bump_to_heap(btx.take(), &mut bri.statements);
+    }
+}
+
+fn bump_to_heap(
+    bump: Vec<corrosion::api::Statement<'_>, &corrosion::db::write::Bump>,
+    out: &mut Vec<Statement>,
+) {
+    for stmt in bump {
+        let stmt = match stmt {
+            corrosion::api::Statement::Simple(query) => Statement::Simple(query.to_owned()),
+            corrosion::api::Statement::Parameterized(query, params) => Statement::WithParams(
+                query.to_owned(),
+                params
+                    .into_iter()
+                    .map(|p| match p {
+                        corrosion::api::SqliteParam::Null => corrosion::sql::SqliteParam::Null,
+                        corrosion::api::SqliteParam::Integer(v) => {
+                            corrosion::sql::SqliteParam::Integer(v)
+                        }
+                        corrosion::api::SqliteParam::Text(v) => corrosion::sql::SqliteParam::Text(
+                            corrosion::external::CompactString::from_utf8_lossy(&v),
+                        ),
+                    })
+                    .collect(),
+            ),
+        };
+
+        out.push(stmt);
     }
 }

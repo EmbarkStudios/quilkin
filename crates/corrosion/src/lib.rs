@@ -3,6 +3,12 @@ pub mod api;
 pub use corro_types as types;
 pub use tripwire::Tripwire;
 
+pub mod external {
+    pub use compact_str::CompactString;
+    pub use rusqlite;
+    pub use sqlite_pool::InterruptibleTransaction;
+}
+
 pub mod codec;
 pub mod db;
 pub mod gossip;

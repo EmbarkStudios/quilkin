@@ -212,10 +212,10 @@ impl super::Providers {
 }
 
 use corrosion::{
-    api::SqliteValue,
     db::read::FromSqlValue,
     persistent::client,
     pubsub::{self, ResumePoint, SubParamsv1 as SubParams},
+    sql::SqliteValue,
 };
 
 #[derive(Copy, Clone)]

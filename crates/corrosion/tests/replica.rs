@@ -1,13 +1,13 @@
 //! [`Replica`] applying subscription streams to a store.
 
 use quilkin_corrosion::{
-    api::{QueryEvent, SqliteValue, sqlite::ChangeType},
     codec::PrefixedBuf,
     persistent::{
         SubMetrics,
         replica::{Replica, ReplicaStore},
     },
     pubsub::{ResumePoint, StreamStart, SubscriptionStream, query_to_sub_event},
+    sql::{QueryEvent, SqliteValue, sqlite::ChangeType},
 };
 use std::collections::BTreeSet;
 use uuid::Uuid;
