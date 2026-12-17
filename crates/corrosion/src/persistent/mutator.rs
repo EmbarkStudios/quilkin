@@ -2,10 +2,11 @@
 //! and send events to subscribers whose queries match the applied mutations
 
 use crate::{
-    Clock, Peer, db,
+    Clock, Peer,
+    api::Statement,
+    db,
     db::SplitPoolReadExt,
     persistent::proto::{ExecResponse, ExecResult, v1 as p},
-    sql::Statement,
 };
 use corro_types::{
     actor::ActorId,
@@ -28,8 +29,8 @@ pub const DEFAULT_FULL_PURGE_COUNT: usize = 100;
 
 const MAX_WRITE_BATCH: usize = 64;
 
-struct PendingWrite {
-    statements: smallvec::SmallVec<[Statement; 32]>,
+struct PendingWrite<'bump> {
+    statements: Vec<Statement<'bump>, &'bump bumpalo::Bump>,
     start: Instant,
     response_tx: oneshot::Sender<ExecResponse>,
 }
@@ -215,9 +216,13 @@ impl Transactor {
 
             let tx = InterruptibleTransaction::new(tx, timeout, "local_changes");
 
-            let _unused = tx
-                .prepare_cached("SELECT crsql_set_ts(?)")
-                .and_then(|mut s| s.query_row([&ts], |row| row.get::<_, String>(0)))
+            tx.prepare_cached("SELECT crsql_set_ts(?)")
+                .and_then(|mut s| {
+                    s.query_row([&ts], |row| {
+                        row.get_ref(0);
+                        Ok(())
+                    })
+                })
                 .map_err(|e| rusqlite_err(e, actor_id))?;
 
             let ret = f(&tx)?;

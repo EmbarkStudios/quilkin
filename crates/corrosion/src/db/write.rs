@@ -199,10 +199,6 @@ impl<'tx, 'bump> Server<'tx, 'bump> {
 
     /// Create a statement to update one or more server columns
     pub fn update(&mut self, endpoint: &Endpoint, icao: Option<IcaoCode>, token: Option<&Token>) {
-        if icao.is_none() && token.is_none() {
-            return;
-        }
-
         let stmt = match (icao, token) {
             (Some(icao), Some(token)) => Statement::Parameterized(
                 "UPDATE servers SET icao = ?, token = ? WHERE rowid IN (SELECT MIN(rowid) FROM servers WHERE endpoint = ? LIMIT 1)",
@@ -241,10 +237,10 @@ impl<'tx, 'bump> Server<'tx, 'bump> {
     /// Create a statement to remove servers with no contributors whose last update is older than the specified duration
     /// from the current point in time
     #[inline]
-    pub fn reap_old(max_age: std::time::Duration) -> Statement {
-        Statement::WithParams(
-            "DELETE FROM servers WHERE length(contributors) <= 1 AND unixepoch('now') - cont_update > ?".into(),
-            vec![SqliteParam::Integer(max_age.as_secs() as i64)],
+    pub fn reap_old(max_age: std::time::Duration, alloc: &Bump) -> Statement<'_> {
+        Statement::Parameterized(
+            "DELETE FROM servers WHERE length(contributors) <= 1 AND unixepoch('now') - cont_update > ?",
+            bvec!(alloc, [SqliteParam::Integer(max_age.as_secs() as i64)]),
         )
     }
 }
@@ -291,13 +287,10 @@ impl<'tx, 'bump> Node<'tx, 'bump> {
         icao: IcaoCode,
         capabilities: quilkin_types::Capabilities,
     ) {
-        let caps = {
-            use std::io::Write as _;
-            let mut caps =
-                Vec::with_capacity_in(quilkin_types::Capabilities::MAX_STRING_LEN, self.alloc);
-            write!(&mut caps, "{capabilities}").unwrap();
-            caps
-        };
+        use std::io::Write as _;
+        let mut caps =
+            Vec::with_capacity_in(quilkin_types::Capabilities::MAX_STRING_LEN, self.alloc);
+        write!(&mut caps, "{capabilities}").unwrap();
 
         self.statements.push(Statement::Parameterized(
             "INSERT INTO node (ip,port,icao,capabilities,joined)
@@ -369,31 +362,32 @@ impl<'tx, 'bump> Node<'tx, 'bump> {
     /// Backstop for a row whose departure was never observed, which happens
     /// when the server holding the connection restarts rather than the node.
     #[inline]
-    pub fn reap_old(max_age: std::time::Duration) -> Statement {
-        Statement::WithParams(
+    pub fn reap_old(max_age: std::time::Duration, alloc: &Bump) -> Statement<'_> {
+        Statement::Parameterized(
             "DELETE FROM node WHERE unixepoch('now') - joined > ?".into(),
-            vec![SqliteParam::Integer(max_age.as_secs() as i64)],
+            bvec!(alloc, [SqliteParam::Integer(max_age.as_secs() as i64)]),
         )
     }
 }
 
-pub struct Datacenter<'s, const N: usize>(pub &'s mut smallvec::SmallVec<[Statement; N]>);
+pub struct Datacenter<'tx, 'bump>{alloc: &'bump Bump,
+statements: &'tx mut Vec<Statement<'bump>, &'bump Bump>,};
 
-impl<const N: usize> Datacenter<'_, N> {
+impl<'tx, 'bump> Datacenter<'tx, 'bump> {
     #[inline]
     pub fn insert(&mut self, peer: Peer, qcmp: u16, icao: IcaoCode) {
-        let params = vec![
-            peer.to_sql(),
+        let params = bvec!(
+        self.alloc,
+            [peer.to_sql(self.alloc),
             SqliteParam::Integer(qcmp as _),
-            icao.to_sql(),
-        ];
+            icao.to_sql(self.alloc)]
+        );
 
-        self.0.push(Statement::WithParams(
+        self.statements.push(Statement::Parameterized(
             "INSERT INTO dc (ip,port,icao) VALUES (?,?,?)
             ON CONFLICT(ip) DO UPDATE SET
                 port = excluded.port,
-                icao = excluded.icao"
-                .into(),
+                icao = excluded.icao",
             params,
         ));
     }
@@ -409,57 +403,65 @@ impl<const N: usize> Datacenter<'_, N> {
     pub fn remove(&mut self, peer: Peer, update_time: Option<time::UtcDateTime>) {
         let time = update_time.unwrap_or(time::UtcDateTime::now());
 
-        self.0.push(Statement::WithParams(
+        self.statements.push(Statement::Parameterized(
             "UPDATE servers SET
                 contributors = jsonb_patch(contributors,json_object(?,NULL)),
                 cont_update = ?
-            WHERE EXISTS (SELECT 1 FROM json_each(servers.contributors) WHERE key = ?)"
-                .into(),
-            vec![
-                peer.to_sql(),
+            WHERE EXISTS (SELECT 1 FROM json_each(servers.contributors) WHERE key = ?)",
+            bvec!(self.alloc, [
+                peer.to_sql(self.alloc),
                 SqliteParam::Integer(time.unix_timestamp()),
-                peer.to_sql(),
-            ],
-        ));
+                peer.to_sql(self.alloc),
+            ]
+        )));
 
-        self.0.push(Statement::WithParams(
-            "DELETE FROM dc WHERE rowid = (SELECT MIN(rowid) FROM dc WHERE ip = ?)".into(),
-            vec![peer.to_sql()],
+        self.statements.push(Statement::Parameterized(
+            "DELETE FROM dc WHERE rowid = (SELECT MIN(rowid) FROM dc WHERE ip = ?)",
+            bvec!(self.alloc, [peer.to_sql(self.alloc)]),
         ));
     }
 
     /// Create a statement to update one or more datacenter columns
     pub fn update(&mut self, peer: Peer, port: Option<u16>, icao: Option<IcaoCode>) {
-        debug_assert!(port.is_some() || icao.is_some());
-
-        let mut query = String::with_capacity(128);
-        query.push_str("UPDATE dc SET ");
-
-        let mut params = Vec::with_capacity(3);
-
-        if let Some(port) = port {
-            query.push_str("port = ?");
-            params.push(SqliteParam::Integer(port as _));
-        }
-
-        if let Some(icao) = icao {
-            if !params.is_empty() {
-                query.push_str(", ");
+        let stmt = match (icao, port) {
+            (Some(icao), Some(port)) => Statement::Parameterized(
+                "UPDATE dc SET icao = ?, port = ? WHERE rowid IN (SELECT MIN(rowid) FROM dc WHERE ip = ? LIMIT 1)",
+                bvec!(
+                    self.alloc,
+                    [
+                        icao.to_sql(self.alloc),
+                        SqliteParam::Integer(port as _),
+                        peer.to_sql(self.alloc),
+                    ]
+                ),
+            ),
+            (None, Some(port)) => Statement::Parameterized(
+                "UPDATE dc SET port = ? WHERE rowid IN (SELECT MIN(rowid) FROM dc WHERE ip = ? LIMIT 1)",
+                bvec!(
+                    self.alloc,
+                    [SqliteParam::Integer(port as _), peer.to_sql(self.alloc),]
+                ),
+            ),
+            (Some(icao), None) => Statement::Parameterized(
+                "UPDATE dc SET icao = ? WHERE rowid IN (SELECT MIN(rowid) FROM dc WHERE ip = ? LIMIT 1)",
+                bvec!(
+                    self.alloc,
+                    [icao.to_sql(self.alloc), peer.to_sql(self.alloc),]
+                ),
+            ),
+            (None, None) => {
+                tracing::warn!("must update either icao or port");
+                return;
             }
-            query.push_str("icao = ?");
-            params.push(icao.to_sql());
-        }
+        };
 
-        query.push_str(" WHERE rowid = (SELECT MIN(rowid) FROM dc WHERE ip = ?)");
-        params.push(peer.to_sql());
-
-        self.0.push(Statement::WithParams(query, params));
+        self.statements.push(stmt);
     }
 }
 
 pub fn exec_interruptible(
     tx: &InterruptibleTransaction<Transaction<'_>>,
-    statements: &[Statement],
+    statements: &[Statement<'_>],
 ) -> Result<usize, rusqlite::Error> {
     let mut rows = 0;
     for stmt in statements {
@@ -472,32 +474,12 @@ pub fn exec_interruptible(
 #[inline]
 pub fn exec_single_interruptible(
     tx: &InterruptibleTransaction<Transaction<'_>>,
-    statement: &Statement,
+    statement: &Statement<'_>,
 ) -> Result<usize, rusqlite::Error> {
     let mut prepped = tx.prepare_cached(statement.query())?;
     match statement {
-        Statement::Simple(_)
-        | Statement::Verbose {
-            params: None,
-            named_params: None,
-            ..
-        } => prepped.execute([]),
-        Statement::WithParams(_, params)
-        | Statement::Verbose {
-            params: Some(params),
-            ..
-        } => prepped.execute(rusqlite::params_from_iter(params)),
-        Statement::WithNamedParams(_, params)
-        | Statement::Verbose {
-            named_params: Some(params),
-            ..
-        } => prepped.execute(
-            params
-                .iter()
-                .map(|(k, v)| (k.as_str(), v as &dyn rusqlite::ToSql))
-                .collect::<Vec<(&str, &dyn rusqlite::ToSql)>>()
-                .as_slice(),
-        ),
+        Statement::Simple(_) => prepped.execute([]),
+        Statement::Parameterized(_, params) => prepped.execute(rusqlite::params_from_iter(params)),
     }
 }
 

@@ -35,6 +35,16 @@ pub enum Statement<'bump> {
     Parameterized(&'static str, Vec<SqliteParam<'bump>, &'bump Bump>),
 }
 
+impl Statement<'_> {
+    #[inline]
+    pub fn query(&self) -> &'static str {
+        match self {
+            Self::Simple(s) => s,
+            Self::Parameterized(s, _) => s,
+        }
+    }
+}
+
 #[inline]
 pub fn to_vec<'bump>(alloc: &'bump Bump, s: &[u8]) -> Vec<u8, &'bump Bump> {
     let len = s.len();
