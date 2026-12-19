@@ -1,5 +1,27 @@
 # Changelog
 
+# 2026.12.1 (2026-12-19)
+
+## Fixes
+
+- Keep matchers alive after drop, refactor into matcher registry (#1582)
+- get snapshot and resume on reconnection (#1583)
+- reconcile state with subscription snapshots (#1584)
+- mark as ready after receiving data (#1588)
+
+## Dependencies
+
+- bump socket2 from 0.6.5 to 0.6.7 (#1585)
+- bump hyper from 1.12.0 to 1.13.1 (#1586)
+- bump maxminddb from 0.32.0 to 0.33.0 (#1587)
+- bump libflate from 2.3.2 to 2.3.3 (#1591)
+
+## Other
+
+- stop denying on yanked crates, open PR for updating yanked crates (#1580)
+- remove all outdated documentation (#1579)
+- Update to Rust 1.100 (#1589)
+
 # 2026.12.0 (2026-12-10)
 
 ## Features
