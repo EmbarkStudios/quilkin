@@ -1089,8 +1089,9 @@ impl Providers {
         health_check: Arc<AtomicBool>,
         locality: Option<crate::net::endpoint::Locality>,
         notifier: Option<tokio::sync::mpsc::UnboundedSender<String>>,
-        shutdown: tokio::sync::watch::Receiver<()>,
+        shutdown_handler: &mut crate::signal::ShutdownHandler,
     ) -> crate::Result<tokio::task::JoinSet<crate::Result<()>>> {
+        let shutdown = shutdown_handler.shutdown_rx();
         // Resolved before anything spawns: provider tasks retry with backoff,
         // so a connection they can never make has to fail here instead.
         let relay = std::mem::take(&mut self.relay);
@@ -1186,7 +1187,8 @@ impl Providers {
             providers.spawn(self.spawn_mmdb_provider());
         }
 
-        let mutator = self.maybe_spawn_corrosion(config, &health_check, &mut providers);
+        let mutator =
+            self.maybe_spawn_corrosion(config, &health_check, &mut providers, shutdown_handler);
 
         if mutator.is_some() && self.fs_enabled() {
             tracing::error!("corrosion mutation does not work with file system data");

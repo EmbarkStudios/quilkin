@@ -524,16 +524,12 @@ impl RelayProcess {
         );
 
         *config.dyn_cfg.id.lock() = id.into();
+        let mut shutdown_handler =
+            quilkin::signal::ShutdownHandler::new(shutdown.clone(), shutdown_rx);
         let provider_task = providers
-            .spawn_providers(&config, healthy, None, None, shutdown_rx.clone())
+            .spawn_providers(&config, healthy, None, None, &mut shutdown_handler)
             .expect("failed to configure providers");
-        let (task, spawned) = svc
-            .spawn_services(
-                &config,
-                quilkin::signal::ShutdownHandler::new(shutdown.clone(), shutdown_rx),
-            )
-            .await
-            .unwrap();
+        let (task, spawned) = svc.spawn_services(&config, shutdown_handler).await.unwrap();
 
         Self {
             xds_port: spawned.xds.expect("xds not spawned"),
@@ -750,16 +746,12 @@ impl Pail {
                 *config.dyn_cfg.id.lock() = spc.name.into();
                 let acfg = config.clone();
                 let healthy = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let mut shutdown_handler =
+                    quilkin::signal::ShutdownHandler::new(shutdown.clone(), shutdown_rx);
                 let provider_task = providers
-                    .spawn_providers(&config, healthy.clone(), None, None, shutdown_rx.clone())
+                    .spawn_providers(&config, healthy.clone(), None, None, &mut shutdown_handler)
                     .expect("failed to configure providers");
-                let (task, ports) = svc
-                    .spawn_services(
-                        &config,
-                        quilkin::signal::ShutdownHandler::new(shutdown.clone(), shutdown_rx),
-                    )
-                    .await
-                    .unwrap();
+                let (task, ports) = svc.spawn_services(&config, shutdown_handler).await.unwrap();
 
                 Self::Agent(AgentPail {
                     qcmp_port: ports.qcmp.expect("failed to spawn QCMP"),
@@ -910,22 +902,18 @@ impl Pail {
                 let (rttx, rtrx) = tokio::sync::mpsc::unbounded_channel();
 
                 let healthy = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let mut shutdown_handler =
+                    quilkin::signal::ShutdownHandler::new(shutdown.clone(), shutdown_rx);
                 let provider_task = providers
                     .spawn_providers(
                         &config,
                         healthy.clone(),
                         None,
                         Some(rttx),
-                        shutdown_rx.clone(),
+                        &mut shutdown_handler,
                     )
                     .expect("failed to configure providers");
-                let (task, ports) = svc
-                    .spawn_services(
-                        &config,
-                        quilkin::signal::ShutdownHandler::new(shutdown.clone(), shutdown_rx),
-                    )
-                    .await
-                    .unwrap();
+                let (task, ports) = svc.spawn_services(&config, shutdown_handler).await.unwrap();
 
                 Self::Proxy(ProxyPail {
                     port: ports.udp.expect("failed to spawn proxy"),
