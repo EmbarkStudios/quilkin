@@ -145,6 +145,7 @@ impl super::Providers {
         config: &State,
         health_check: &HealthCheck,
         providers: &mut tokio::task::JoinSet<crate::Result<()>>,
+        shutdown_handler: &mut crate::signal::ShutdownHandler,
     ) -> Option<ServerMutator> {
         let Some(mode) = self.corrosion_mode else {
             tracing::debug!("corrosion is not enabled");
@@ -202,8 +203,15 @@ impl super::Providers {
                     health_check.clone(),
                 );
 
-                // We're an agent, pushing changes to a remote relay
-                providers.spawn(async move { pusher.push_changes().await });
+                // We're an agent, pushing changes to a remote relay. Registered
+                // so shutdown waits for the relay to be told.
+                let finished = shutdown_handler.push("corrosion_pusher");
+                let token = crate::signal::cancellation_token(shutdown_handler.shutdown_rx());
+                providers.spawn(async move {
+                    let result = pusher.push_changes(token).await;
+                    drop(finished.send(Ok(())));
+                    result
+                });
 
                 Some(mutator)
             }

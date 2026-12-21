@@ -338,7 +338,6 @@ async fn process_subscription_events(
         };
 
         let stream = tokio::select! {
-            biased;
             events = subs.servers.stream.rx.recv() => {
                 let events = events.context("'servers' subscription was closed")?;
                 if let Some(clusters) = state.dyn_cfg.clusters() {

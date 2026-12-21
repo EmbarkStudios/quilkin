@@ -257,7 +257,7 @@ impl Cli {
         tracing::debug!(cli = ?self, "config parameters");
 
         let locality = self.locality.locality();
-        let shutdown_handler = crate::signal::spawn_handler();
+        let mut shutdown_handler = crate::signal::spawn_handler();
         let drive_token = crate::signal::cancellation_token(shutdown_handler.shutdown_rx());
 
         let config = crate::Config::new_rc(
@@ -296,7 +296,7 @@ impl Cli {
             ready.clone(),
             locality.clone(),
             None,
-            shutdown_handler.shutdown_rx(),
+            &mut shutdown_handler,
         )?;
 
         let shutdown_tx = shutdown_handler.shutdown_tx();
