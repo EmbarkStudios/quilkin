@@ -233,18 +233,28 @@ pub struct Pusher {
     agent_info: AgentInfo,
 }
 
+/// How long shutdown waits for the stream to end.
+const CLOSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
+
 impl Pusher {
-    pub async fn push_changes(mut self) -> crate::Result<()> {
+    /// Pushes changes until `shutdown` is cancelled, reconnecting as needed.
+    pub async fn push_changes(
+        mut self,
+        shutdown: tokio_util::sync::CancellationToken,
+    ) -> crate::Result<()> {
         loop {
             let connect_to_corrosion = connect_first(&self.endpoints, |addr| {
                 let info = self.agent_info;
                 async move { connect(&addr, info).await }
             });
 
-            let (client, address) = match connect_to_corrosion
-                .instrument(tracing::trace_span!("corrosion_connect"))
-                .await
-            {
+            let connected = tokio::select! {
+                connected = connect_to_corrosion
+                    .instrument(tracing::trace_span!("corrosion_connect")) => connected,
+                () = shutdown.cancelled() => return Ok(()),
+            };
+
+            let (client, address) = match connected {
                 Ok(c) => c,
                 Err(error) => {
                     tracing::warn!(%error, "unable to connect to a corrosion server");
@@ -255,15 +265,27 @@ impl Pusher {
             tracing::info!(%address, "successfully connected to corrosion server");
             self.hc.store(true, atomic::Ordering::Relaxed);
 
-            self.push(client)
+            self.push(client, &shutdown)
                 .instrument(tracing::debug_span!("corrosion mutation events", %address))
                 .await;
 
             self.hc.store(false, atomic::Ordering::Relaxed);
+
+            if shutdown.is_cancelled() {
+                return Ok(());
+            }
         }
     }
 
-    async fn push(&mut self, client: client::MutationClient) {
+    /// Pushes changes until the connection closes or `shutdown` is cancelled.
+    ///
+    /// On shutdown, sends the changes passed to the publisher, then ends the
+    /// stream, which tells the server. Batched changes are dropped.
+    async fn push(
+        &mut self,
+        client: client::MutationClient,
+        shutdown: &tokio_util::sync::CancellationToken,
+    ) {
         // TODO: we could eventually be smarter about this and not send state of
         // of the world if we've previously been connected to this server (or
         // one that had some or all of the same state), but for now it is much
@@ -306,7 +328,7 @@ impl Pusher {
         let (tx, rx) = mpsc::channel(64);
 
         // Spawn a separate task to do the actual serialization and transmission to the remote server
-        tokio::task::spawn(async move {
+        let publisher = tokio::task::spawn(async move {
             async fn publish_changes(
                 client: &client::MutationClient,
                 mut rx: mpsc::Receiver<v1::ServerChange>,
@@ -373,6 +395,13 @@ impl Pusher {
             tokio::select! {
                 biased;
 
+                () = shutdown.cancelled() => {
+                    drop(tx);
+                    if tokio::time::timeout(CLOSE_TIMEOUT, publisher).await.is_err() {
+                        tracing::warn!("connection did not close within {CLOSE_TIMEOUT:?}");
+                    }
+                    return;
+                }
                 () = &mut closed => {
                     tracing::warn!("lost connection to remote server");
                     return;
@@ -454,4 +483,34 @@ async fn connect(
     .context("failed to connect")?;
 
     Ok(client::MutationClient::connect(root, info.qcmp, info.icao, info.capabilities).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Shutdown waits for the pusher, so it must return while unable to connect.
+    #[tokio::test]
+    async fn cancelled_pusher_returns_while_connecting() {
+        // Bound and never read, so connecting times out
+        let socket = std::net::UdpSocket::bind((std::net::Ipv6Addr::LOCALHOST, 0)).unwrap();
+        let (_mutator, pusher) = corrosion_mutate(
+            &crate::config::qcmp::QcmpPort::new(7600),
+            &crate::config::NotifyingIcaoCode::default(),
+            quilkin_types::Capabilities::empty(),
+            vec![socket.local_addr().unwrap().into()],
+            Default::default(),
+        );
+
+        let shutdown = tokio_util::sync::CancellationToken::new();
+        let task = tokio::spawn(pusher.push_changes(shutdown.clone()));
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        shutdown.cancel();
+
+        tokio::time::timeout(std::time::Duration::from_secs(1), task)
+            .await
+            .expect("pusher did not return")
+            .unwrap()
+            .unwrap();
+    }
 }
