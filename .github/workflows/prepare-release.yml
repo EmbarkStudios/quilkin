@@ -43,7 +43,7 @@ jobs:
 
       # Renders the notes from the PRs merged since the previous tag, configured
       # in `.github/release-drafter.yml`. Dry run: no draft release is written.
-      - uses: release-drafter/release-drafter@v7
+      - uses: release-drafter/release-drafter@v8
         id: notes
         with:
           dry-run: true
