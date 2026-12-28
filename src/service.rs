@@ -426,6 +426,36 @@ pub struct SessionMetricsCli {
         default_value_t = 30
     )]
     pub jitter_threshold_ms: u64,
+    /// URL or file path of an IP database in mmdb format. When set, client
+    /// metrics are labelled with the client's ASN and country.
+    #[clap(
+        long = "service.udp.telemetry.ip-database",
+        env = "QUILKIN_SERVICE_UDP_TELEMETRY_IP_DATABASE"
+    )]
+    ip_database: Option<crate::net::maxmind_db::Source>,
+    /// Deprecated, use `--service.udp.telemetry.ip-database`.
+    #[clap(
+        long = "provider.mmdb.endpoints",
+        env = "QUILKIN_PROVIDERS_MMDB_ENDPOINTS",
+        hide = true
+    )]
+    deprecated_mmdb_endpoints: Option<crate::net::maxmind_db::Source>,
+}
+
+impl SessionMetricsCli {
+    /// The IP database source. `--service.udp.telemetry.ip-database` takes
+    /// precedence over the deprecated `--provider.mmdb.endpoints`.
+    fn ip_database(&self) -> Option<crate::net::maxmind_db::Source> {
+        if self.deprecated_mmdb_endpoints.is_some() {
+            tracing::warn!(
+                "`--provider.mmdb.endpoints` (`QUILKIN_PROVIDERS_MMDB_ENDPOINTS`) is deprecated, use `--service.udp.telemetry.ip-database` (`QUILKIN_SERVICE_UDP_TELEMETRY_IP_DATABASE`) instead"
+            );
+        }
+
+        self.ip_database
+            .clone()
+            .or_else(|| self.deprecated_mmdb_endpoints.clone())
+    }
 }
 
 impl Default for SessionMetricsCli {
@@ -435,6 +465,8 @@ impl Default for SessionMetricsCli {
             sample_fraction: 1.0,
             top_asns: 32,
             jitter_threshold_ms: 30,
+            ip_database: None,
+            deprecated_mmdb_endpoints: None,
         }
     }
 }
@@ -1097,6 +1129,10 @@ impl Service {
                 (&self.session_metrics).into(),
                 shutdown,
             )?;
+
+            if let Some(source) = self.session_metrics.ip_database() {
+                crate::MaxmindDb::spawn_loader(source, shutdown.shutdown_rx());
+            }
         }
 
         let resolved_backend = self.udp_backend.resolve();

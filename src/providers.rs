@@ -394,12 +394,6 @@ pub struct Providers {
         hide = true
     )]
     mds_tls_key_path: Option<std::path::PathBuf>,
-    /// The remote URL or local file path to retrieve the Maxmind database.
-    #[clap(
-        long = "provider.mmdb.endpoints",
-        env = "QUILKIN_PROVIDERS_MMDB_ENDPOINTS"
-    )]
-    mmdb: Option<crate::net::maxmind_db::Source>,
     /// One or more socket addresses to forward packets to.
     #[clap(
         long = "provider.static.endpoints",
@@ -864,29 +858,6 @@ impl Providers {
         }
     }
 
-    fn spawn_mmdb_provider(&self) -> impl Future<Output = crate::Result<()>> + 'static {
-        self.mmdb.as_ref().map_or_else(
-            || either::Left(std::future::pending()),
-            |source| {
-                let source = source.clone();
-                either::Right(async move {
-                    while let Err(error) =
-                        tryhard::retry_fn(|| crate::MaxmindDb::update(source.clone()))
-                            .retries(10)
-                            .exponential_backoff(crate::config::BACKOFF_INITIAL_DELAY)
-                            .await
-                    {
-                        tracing::warn!(%error, "error updating maxmind database");
-                    }
-
-                    // TODO: Keep task running for now, should be replaced with
-                    // checking for updates to the mmdb source.
-                    std::future::pending().await
-                })
-            },
-        )
-    }
-
     pub fn spawn_mds_provider(
         &self,
         config: Arc<config::Config>,
@@ -1022,10 +993,6 @@ impl Providers {
         self.fs_enabled
     }
 
-    pub fn mmdb_enabled(&self) -> bool {
-        self.mmdb.is_some()
-    }
-
     pub fn corrosion_enabled(&self) -> bool {
         self.corrosion_mode
             .is_some_and(|_cm| !self.corrosion_endpoints.is_empty())
@@ -1054,7 +1021,6 @@ impl Providers {
             || self.grpc_push_enabled()
             || self.http_enabled()
             || self.k8s_enabled()
-            || self.mmdb_enabled()
             || self.static_enabled()
             || self.corrosion_enabled()
     }
@@ -1178,14 +1144,9 @@ impl Providers {
             self.grpc_push_enabled().then_some("xDS"),
             self.http_enabled().then_some("http"),
             self.k8s_enabled().then_some("k8s"),
-            self.mmdb_enabled().then_some("mmdb"),
             self.static_enabled().then_some("static"),
             self.corrosion_enabled().then_some("corrosion"),
         ].into_iter().flatten().collect::<Vec<&str>>(), "starting configuration providers");
-
-        if self.mmdb_enabled() {
-            providers.spawn(self.spawn_mmdb_provider());
-        }
 
         let mutator =
             self.maybe_spawn_corrosion(config, &health_check, &mut providers, shutdown_handler);
