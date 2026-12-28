@@ -338,38 +338,37 @@
 <a href=#338 id=338 data-nosnippet>338</a>        };
 <a href=#339 id=339 data-nosnippet>339</a>
 <a href=#340 id=340 data-nosnippet>340</a>        <span class="kw">let </span>stream = <span class="macro">tokio::select!</span> {
-<a href=#341 id=341 data-nosnippet>341</a>            biased;
-<a href=#342 id=342 data-nosnippet>342</a>            events = subs.servers.stream.rx.recv() =&gt; {
-<a href=#343 id=343 data-nosnippet>343</a>                <span class="kw">let </span>events = events.context(<span class="string">"'servers' subscription was closed"</span>)<span class="question-mark">?</span>;
-<a href=#344 id=344 data-nosnippet>344</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(clusters) = state.dyn_cfg.clusters() {
-<a href=#345 id=345 data-nosnippet>345</a>                    <span class="kw">let </span>clusters = clusters.write();
-<a href=#346 id=346 data-nosnippet>346</a>                    <span class="kw">let </span><span class="kw-2">mut </span>store = ServerStore(clusters.corrosion_writer());
-<a href=#347 id=347 data-nosnippet>347</a>                    replicas.servers.apply(events, <span class="kw-2">&amp;mut </span>store, <span class="kw-2">&amp;mut </span>subm);
-<a href=#348 id=348 data-nosnippet>348</a>                }
-<a href=#349 id=349 data-nosnippet>349</a>                <span class="string">"servers"
-<a href=#350 id=350 data-nosnippet>350</a>            </span>}
-<a href=#351 id=351 data-nosnippet>351</a>            events = subs.clusters.stream.rx.recv() =&gt; {
-<a href=#352 id=352 data-nosnippet>352</a>                <span class="kw">let </span>events = events.context(<span class="string">"'clusters' subscription was closed"</span>)<span class="question-mark">?</span>;
-<a href=#353 id=353 data-nosnippet>353</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(dcs) = state.dyn_cfg.datacenters() {
-<a href=#354 id=354 data-nosnippet>354</a>                    <span class="kw">let </span>dcs = dcs.write();
-<a href=#355 id=355 data-nosnippet>355</a>                    replicas.datacenters.apply(events, <span class="kw-2">&amp;mut </span>DatacenterStore(<span class="kw-2">&amp;</span>dcs), <span class="kw-2">&amp;mut </span>subm);
-<a href=#356 id=356 data-nosnippet>356</a>                }
-<a href=#357 id=357 data-nosnippet>357</a>                <span class="string">"clusters"
-<a href=#358 id=358 data-nosnippet>358</a>            </span>}
-<a href=#359 id=359 data-nosnippet>359</a>            events = subs.filter.stream.rx.recv() =&gt; {
-<a href=#360 id=360 data-nosnippet>360</a>                <span class="kw">let </span>events = events.context(<span class="string">"'filter' subscription was closed"</span>)<span class="question-mark">?</span>;
-<a href=#361 id=361 data-nosnippet>361</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(filters) = state.dyn_cfg.filters() {
-<a href=#362 id=362 data-nosnippet>362</a>                    replicas.filter.apply(events, <span class="kw-2">&amp;mut </span>FilterStore(filters), <span class="kw-2">&amp;mut </span>subm);
-<a href=#363 id=363 data-nosnippet>363</a>                }
-<a href=#364 id=364 data-nosnippet>364</a>                <span class="string">"filter"
-<a href=#365 id=365 data-nosnippet>365</a>            </span>}
-<a href=#366 id=366 data-nosnippet>366</a>        };
-<a href=#367 id=367 data-nosnippet>367</a>
-<a href=#368 id=368 data-nosnippet>368</a>        <span class="kw">crate</span>::metrics::corrosion::subscription_events(stream).add(subm.total_events <span class="kw">as </span>i64);
-<a href=#369 id=369 data-nosnippet>369</a>
-<a href=#370 id=370 data-nosnippet>370</a>        <span class="kw">if </span>subm.failures &gt; <span class="number">0 </span>{
-<a href=#371 id=371 data-nosnippet>371</a>            <span class="kw">crate</span>::metrics::corrosion::subscription_failures(stream).add(subm.failures <span class="kw">as </span>i64);
-<a href=#372 id=372 data-nosnippet>372</a>        }
-<a href=#373 id=373 data-nosnippet>373</a>    }
-<a href=#374 id=374 data-nosnippet>374</a>}
+<a href=#341 id=341 data-nosnippet>341</a>            events = subs.servers.stream.rx.recv() =&gt; {
+<a href=#342 id=342 data-nosnippet>342</a>                <span class="kw">let </span>events = events.context(<span class="string">"'servers' subscription was closed"</span>)<span class="question-mark">?</span>;
+<a href=#343 id=343 data-nosnippet>343</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(clusters) = state.dyn_cfg.clusters() {
+<a href=#344 id=344 data-nosnippet>344</a>                    <span class="kw">let </span>clusters = clusters.write();
+<a href=#345 id=345 data-nosnippet>345</a>                    <span class="kw">let </span><span class="kw-2">mut </span>store = ServerStore(clusters.corrosion_writer());
+<a href=#346 id=346 data-nosnippet>346</a>                    replicas.servers.apply(events, <span class="kw-2">&amp;mut </span>store, <span class="kw-2">&amp;mut </span>subm);
+<a href=#347 id=347 data-nosnippet>347</a>                }
+<a href=#348 id=348 data-nosnippet>348</a>                <span class="string">"servers"
+<a href=#349 id=349 data-nosnippet>349</a>            </span>}
+<a href=#350 id=350 data-nosnippet>350</a>            events = subs.clusters.stream.rx.recv() =&gt; {
+<a href=#351 id=351 data-nosnippet>351</a>                <span class="kw">let </span>events = events.context(<span class="string">"'clusters' subscription was closed"</span>)<span class="question-mark">?</span>;
+<a href=#352 id=352 data-nosnippet>352</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(dcs) = state.dyn_cfg.datacenters() {
+<a href=#353 id=353 data-nosnippet>353</a>                    <span class="kw">let </span>dcs = dcs.write();
+<a href=#354 id=354 data-nosnippet>354</a>                    replicas.datacenters.apply(events, <span class="kw-2">&amp;mut </span>DatacenterStore(<span class="kw-2">&amp;</span>dcs), <span class="kw-2">&amp;mut </span>subm);
+<a href=#355 id=355 data-nosnippet>355</a>                }
+<a href=#356 id=356 data-nosnippet>356</a>                <span class="string">"clusters"
+<a href=#357 id=357 data-nosnippet>357</a>            </span>}
+<a href=#358 id=358 data-nosnippet>358</a>            events = subs.filter.stream.rx.recv() =&gt; {
+<a href=#359 id=359 data-nosnippet>359</a>                <span class="kw">let </span>events = events.context(<span class="string">"'filter' subscription was closed"</span>)<span class="question-mark">?</span>;
+<a href=#360 id=360 data-nosnippet>360</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(filters) = state.dyn_cfg.filters() {
+<a href=#361 id=361 data-nosnippet>361</a>                    replicas.filter.apply(events, <span class="kw-2">&amp;mut </span>FilterStore(filters), <span class="kw-2">&amp;mut </span>subm);
+<a href=#362 id=362 data-nosnippet>362</a>                }
+<a href=#363 id=363 data-nosnippet>363</a>                <span class="string">"filter"
+<a href=#364 id=364 data-nosnippet>364</a>            </span>}
+<a href=#365 id=365 data-nosnippet>365</a>        };
+<a href=#366 id=366 data-nosnippet>366</a>
+<a href=#367 id=367 data-nosnippet>367</a>        <span class="kw">crate</span>::metrics::corrosion::subscription_events(stream).add(subm.total_events <span class="kw">as </span>i64);
+<a href=#368 id=368 data-nosnippet>368</a>
+<a href=#369 id=369 data-nosnippet>369</a>        <span class="kw">if </span>subm.failures &gt; <span class="number">0 </span>{
+<a href=#370 id=370 data-nosnippet>370</a>            <span class="kw">crate</span>::metrics::corrosion::subscription_failures(stream).add(subm.failures <span class="kw">as </span>i64);
+<a href=#371 id=371 data-nosnippet>371</a>        }
+<a href=#372 id=372 data-nosnippet>372</a>    }
+<a href=#373 id=373 data-nosnippet>373</a>}
 </code></pre></div></section></main></body></html>

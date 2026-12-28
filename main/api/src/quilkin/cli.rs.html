@@ -257,7 +257,7 @@
 <a href=#257 id=257 data-nosnippet>257</a>        <span class="macro">tracing::debug!</span>(cli = <span class="question-mark">?</span><span class="self">self</span>, <span class="string">"config parameters"</span>);
 <a href=#258 id=258 data-nosnippet>258</a>
 <a href=#259 id=259 data-nosnippet>259</a>        <span class="kw">let </span>locality = <span class="self">self</span>.locality.locality();
-<a href=#260 id=260 data-nosnippet>260</a>        <span class="kw">let </span>shutdown_handler = <span class="kw">crate</span>::signal::spawn_handler();
+<a href=#260 id=260 data-nosnippet>260</a>        <span class="kw">let </span><span class="kw-2">mut </span>shutdown_handler = <span class="kw">crate</span>::signal::spawn_handler();
 <a href=#261 id=261 data-nosnippet>261</a>        <span class="kw">let </span>drive_token = <span class="kw">crate</span>::signal::cancellation_token(shutdown_handler.shutdown_rx());
 <a href=#262 id=262 data-nosnippet>262</a>
 <a href=#263 id=263 data-nosnippet>263</a>        <span class="kw">let </span>config = <span class="kw">crate</span>::Config::new_rc(
@@ -296,7 +296,7 @@
 <a href=#296 id=296 data-nosnippet>296</a>            ready.clone(),
 <a href=#297 id=297 data-nosnippet>297</a>            locality.clone(),
 <a href=#298 id=298 data-nosnippet>298</a>            <span class="prelude-val">None</span>,
-<a href=#299 id=299 data-nosnippet>299</a>            shutdown_handler.shutdown_rx(),
+<a href=#299 id=299 data-nosnippet>299</a>            <span class="kw-2">&amp;mut </span>shutdown_handler,
 <a href=#300 id=300 data-nosnippet>300</a>        )<span class="question-mark">?</span>;
 <a href=#301 id=301 data-nosnippet>301</a>
 <a href=#302 id=302 data-nosnippet>302</a>        <span class="kw">let </span>shutdown_tx = shutdown_handler.shutdown_tx();
