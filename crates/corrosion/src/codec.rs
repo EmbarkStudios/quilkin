@@ -200,13 +200,8 @@ pub enum LengthReadError {
     ReadExact(#[from] quinn::ReadExactError),
     #[error(transparent)]
     Read(#[from] quinn::ReadError),
-    #[error("stream ended")]
-    StreamEnded,
-    #[error(
-        "expected a chunk of JSON length {} but received {}",
-        expected,
-        received
-    )]
+    /// The stream finished partway through a frame.
+    #[error("stream finished after {received} of {expected} frame bytes")]
     LengthMismatch { expected: usize, received: usize },
     #[error(transparent)]
     Json(#[from] serde_json::Error),
@@ -218,23 +213,19 @@ impl<'s> From<&'s LengthReadError> for Ec {
     fn from(value: &'s LengthReadError) -> Self {
         match value {
             LengthReadError::Read(_)
-            | LengthReadError::ReadExact(quinn::ReadExactError::ReadError(_))
-            | LengthReadError::StreamEnded => Ec::ClientClosed,
+            | LengthReadError::ReadExact(quinn::ReadExactError::ReadError(_)) => Ec::ClientClosed,
             LengthReadError::ReadExact(quinn::ReadExactError::FinishedEarly(_)) => {
                 Ec::LengthRequired
             }
-            LengthReadError::LengthMismatch { expected, received } => {
-                if received > expected {
-                    Ec::PayloadTooLarge
-                } else {
-                    Ec::PayloadInsufficient
-                }
-            }
+            LengthReadError::LengthMismatch { .. } => Ec::PayloadInsufficient,
             LengthReadError::Json(_) => Ec::BadRequest,
         }
     }
 }
 
+/// Reads one frame written by [`PrefixedBuf`].
+///
+/// Not cancel safe: a partially read frame is lost.
 #[inline]
 pub async fn read_length_prefixed(
     recv: &mut quinn::RecvStream,
@@ -243,18 +234,17 @@ pub async fn read_length_prefixed(
     recv.read_exact(&mut len).await?;
     let len = u16::from_le_bytes(len) as usize;
 
-    let Some(chunk) = recv.read_chunk(len, true).await? else {
-        return Err(LengthReadError::StreamEnded);
-    };
-
-    if chunk.bytes.len() != len {
-        return Err(LengthReadError::LengthMismatch {
-            expected: len,
-            received: chunk.bytes.len(),
-        });
+    let mut frame = vec![0u8; len];
+    match recv.read_exact(&mut frame).await {
+        Ok(()) => Ok(frame.into()),
+        Err(quinn::ReadExactError::FinishedEarly(received)) => {
+            Err(LengthReadError::LengthMismatch {
+                expected: len,
+                received,
+            })
+        }
+        Err(quinn::ReadExactError::ReadError(error)) => Err(error.into()),
     }
-
-    Ok(chunk.bytes)
 }
 
 #[inline]

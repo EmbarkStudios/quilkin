@@ -33,14 +33,9 @@ pub enum StreamError {
     Reset(#[from] quinn::ResetError),
     #[error(transparent)]
     Json(serde_json::Error),
-    #[error(
-        "expected a chunk of JSON length {} but received {}",
-        expected,
-        received
-    )]
+    /// The stream finished partway through a frame.
+    #[error("stream finished after {received} of {expected} frame bytes")]
     LengthMismatch { expected: usize, received: usize },
-    #[error("stream ended")]
-    StreamEnded,
 }
 
 use codec::LengthReadError as Lre;
@@ -54,7 +49,6 @@ impl From<Lre> for StreamError {
             }
             Lre::ReadExact(re) => Self::ReadExact(re),
             Lre::Read(r) => Self::Read(r),
-            Lre::StreamEnded => Self::StreamEnded,
         }
     }
 }
@@ -276,14 +270,16 @@ impl MutationClient {
 
         let read_task = tokio::task::spawn(async move {
             while let Some(comp) = inflight_rx.recv().await {
-                let res = codec::read_length_prefixed_json::<ExecResponse>(&mut recv)
-                    .await
-                    .map_err(StreamError::from);
+                let res = codec::read_length_prefixed_json::<ExecResponse>(&mut recv).await;
 
                 let failed = res.is_err();
                 if let Err(error) = &res {
                     tracing::error!(%error, "error occurred reading response to transaction");
+                    // The server may keep the stream open, so the drain below
+                    // must not wait for it
+                    drop(recv.stop(ErrorCode::from(error).into()));
                 }
+                let res = res.map_err(StreamError::from);
 
                 if comp.send(res).is_err() {
                     tracing::warn!("transaction response could not be sent to queuer");
@@ -413,6 +409,9 @@ impl MutationClient {
     }
 }
 
+/// How long a subscription waits for the server to stop its stream.
+const REMOTE_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 pub struct SubscriptionClient {
     inner: Client,
     tx: oneshot::Sender<ErrorCode>,
@@ -500,16 +499,11 @@ impl SubscriptionClient {
                                 break 'io;
                             }
                         }
-                        Err(_err) => {
-                            match recv.received_reset().await {
-                                Ok(code) => {
-                                    tracing::warn!(code = ?code.map(ErrorCode::from), "server shutdown subscription stream");
-                                }
-                                Err(error) => {
-                                    tracing::warn!(%error, "server shutdown subscription stream abnormally");
-                                }
-                            }
-
+                        Err(error) => {
+                            // The server may keep the stream open, so a reset
+                            // can't be waited for
+                            tracing::warn!(%error, "subscription stream failed");
+                            drop(recv.stop(ErrorCode::from(&error).into()));
                             break;
                         }
                     }
@@ -525,10 +519,19 @@ impl SubscriptionClient {
             }
         }
 
+        // Ends the subscriber's stream
+        drop(tx);
+
         tracing::info!("waiting for remote shutdown");
         let stime = std::time::Instant::now();
-        let res = send.stopped().await;
-        tracing::info!(time = ?stime.elapsed(), result = ?res, "remote shutdown complete");
+        match tokio::time::timeout(REMOTE_SHUTDOWN_TIMEOUT, send.stopped()).await {
+            Ok(res) => {
+                tracing::info!(time = ?stime.elapsed(), result = ?res, "remote shutdown complete");
+            }
+            Err(_) => {
+                tracing::warn!("remote did not shut down within {REMOTE_SHUTDOWN_TIMEOUT:?}");
+            }
+        }
 
         Ok(None)
     }

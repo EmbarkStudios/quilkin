@@ -432,3 +432,87 @@ async fn test_quic_stream() {
 
     assert_eq!(expected, actual);
 }
+
+/// Frames larger than one QUIC packet arrive whole, in both directions: an
+/// agent pushing many servers, and a subscriber receiving them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn frames_larger_than_a_packet() {
+    const SERVERS: u16 = 300;
+
+    let db = ct::TestSubsDb::new(corrosion::schema::SCHEMA, "frames_larger_than_a_packet").await;
+    let ip = InstaPrinter {
+        db: db.pool.clone(),
+        btx: db.btx.clone(),
+    };
+
+    static SERVER_REG: std::sync::OnceLock<prometheus::Registry> = std::sync::OnceLock::new();
+    let server = server::Server::new_unencrypted(
+        (std::net::Ipv6Addr::LOCALHOST, 0).into(),
+        ip.clone(),
+        db.pubsub_ctx(),
+        corrosion::persistent::Metrics::new(SERVER_REG.get_or_init(prometheus::Registry::new)),
+        None,
+    )
+    .unwrap();
+
+    static CLIENT_REG: std::sync::OnceLock<prometheus::Registry> = std::sync::OnceLock::new();
+    let client = client::Client::connect_insecure(
+        server.local_addr(),
+        corrosion::persistent::Metrics::new(CLIENT_REG.get_or_init(prometheus::Registry::new)),
+    )
+    .await
+    .unwrap();
+
+    let icao = IcaoCode::new_testing([b'Y'; 4]);
+    let mutator = client::MutationClient::connect(
+        client.clone(),
+        2001,
+        icao,
+        quilkin_types::Capabilities::GAMESERVERS,
+    )
+    .await
+    .unwrap();
+
+    let upserts = (0..SERVERS)
+        .map(|i| p::ServerUpsert {
+            endpoint: Endpoint {
+                address: std::net::Ipv4Addr::new(10, 0, (i >> 8) as u8, i as u8).into(),
+                port: 7000,
+            },
+            icao,
+            token: Token::from(format!("token-{i:04}").into_bytes()),
+        })
+        .collect();
+    mutator
+        .transactions(&[p::ServerChange::Upsert(upserts)])
+        .await
+        .expect("the push was rejected");
+
+    let (subscriber, mut sub) = client::SubscriptionClient::connect(
+        client,
+        corrosion::pubsub::SubParamsv1::new(pubsub::SERVER_QUERY),
+        None,
+    )
+    .await
+    .unwrap();
+
+    let mut rows = 0;
+    'snapshot: loop {
+        let events = tokio::time::timeout(Duration::from_secs(10), sub.rx.recv())
+            .await
+            .expect("timed out waiting for the snapshot")
+            .expect("the subscription ended");
+
+        for event in events {
+            match event.unwrap() {
+                corrosion::api::TypedQueryEvent::Row(..) => rows += 1,
+                corrosion::api::TypedQueryEvent::EndOfQuery { .. } => break 'snapshot,
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(rows, SERVERS);
+
+    subscriber.shutdown(ErrorCode::Ok).await;
+    mutator.shutdown().await;
+}

@@ -209,23 +209,34 @@ impl Server {
 
                     loop {
                         tokio::select! {
-                            res = Self::read_request(peer, &connection) => {
-                                match res {
-                                    Ok(vr) => {
-                                        let mutator = mutator.clone();
-                                        let usbs = usbs.clone();
-
-                                        tokio::spawn(async move {
-                                            Self::handle_request(vr, mutator, usbs, qcmp_port)
-                                                .await;
-                                        });
-                                    }
+                            res = connection.accept_bi() => {
+                                let (send, recv) = match res {
+                                    Ok(streams) => streams,
                                     Err(error) => {
+                                        let error = InitialConnectionError::from(error);
                                         if !error.is_clean_disconnect() {
-                                            tracing::warn!(%peer_ip, %error, "error handling peer handshake");
+                                            tracing::warn!(%peer_ip, %error, "error accepting peer stream");
+                                        }
+                                        break;
+                                    }
+                                };
+
+                                let mutator = mutator.clone();
+                                let usbs = usbs.clone();
+
+                                // Read in the task: reading a frame is not cancel safe
+                                tokio::spawn(async move {
+                                    match Self::read_request(peer, send, recv).await {
+                                        Ok(vr) => {
+                                            Self::handle_request(vr, mutator, usbs, qcmp_port).await;
+                                        }
+                                        Err(error) => {
+                                            if !error.is_clean_disconnect() {
+                                                tracing::warn!(%peer_ip, %error, "error handling peer handshake");
+                                            }
                                         }
                                     }
-                                }
+                                });
                             }
                             _ = metrics_update.tick() => {
                                 let stats = connection.stats();
@@ -257,10 +268,9 @@ impl Server {
 
     async fn read_request(
         peer: std::net::SocketAddrV6,
-        conn: &quinn::Connection,
+        send: quinn::SendStream,
+        mut recv: quinn::RecvStream,
     ) -> Result<ValidRequest, InitialConnectionError> {
-        let (send, mut recv) = conn.accept_bi().await?;
-
         macro_rules! bad_request {
             ($op:expr) => {
                 match $op {
