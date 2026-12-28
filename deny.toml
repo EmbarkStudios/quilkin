@@ -52,8 +52,11 @@ skip = [
     { crate = "object@0.32.2", reason = "transitive dependency due to backtrace, backtrace is updated, but stable-eyre is using a feature that doesn't exist any longer, and can't update" },
     { crate = "miniz_oxide@0.7.4", reason = "pprof_util carries two different versions transitively" },
     { crate = "itertools:<0.14", reason = "sigh" },
-    { crate = "base64@0.22.1", reason = "the kube/tonic/hyper stack is still on 0.22, rcgen's pem is on 0.23" },
-    { crate = "pem@3.0.6", reason = "kube-client is on 3, rcgen is on 4" },
+    { crate = "base64@0.22.1", reason = "k8s-openapi, tonic, reqwest and tower-http are still on 0.22, kube-client and rcgen's pem are on 0.23" },
+    { crate = "parking_lot@0.12.5", reason = "kube-runtime is on 0.13, tokio and most of the graph are on 0.12" },
+    { crate = "parking_lot_core@0.9.12", reason = "parking_lot 0.12 and dashmap are on 0.9, parking_lot 0.13 is on 0.10" },
+    { crate = "lock_api@0.4.14", reason = "parking_lot 0.12 and dashmap are on 0.4, parking_lot 0.13 is on 0.5" },
+    { crate = "tower-http@0.6.11", reason = "reqwest 0.12 (via corrosion's consul-client) is on 0.6, kube-client is on 0.7" },
     { crate = "synstructure@0.13.2", reason = "asn1-rs-derive is on 0.13, the icu/yoke stack is on 0.14" },
 ]
 skip-tree = [
