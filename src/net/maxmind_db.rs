@@ -106,6 +106,27 @@ impl MaxmindDb {
         Ok(())
     }
 
+    /// Loads the database from `source` in a background task. Failed loads are
+    /// retried until one succeeds or `shutdown` changes.
+    pub fn spawn_loader(source: Source, mut shutdown: crate::signal::ShutdownRx) {
+        tokio::spawn(async move {
+            let load = async {
+                while let Err(error) = tryhard::retry_fn(|| Self::update(source.clone()))
+                    .retries(10)
+                    .exponential_backoff(crate::config::BACKOFF_INITIAL_DELAY)
+                    .await
+                {
+                    tracing::warn!(%error, "error updating maxmind database");
+                }
+            };
+
+            tokio::select! {
+                () = load => {}
+                _ = shutdown.changed() => {}
+            }
+        });
+    }
+
     #[tracing::instrument(skip_all)]
     pub async fn from_source(source: Source) -> Result<Self> {
         match source {

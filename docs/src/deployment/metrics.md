@@ -88,7 +88,7 @@ sum by (asn) (quilkin_client_sessions_degraded{reason="jitter"})
 
 ## MaxMind
 
-Set `--provider.mmdb.endpoints` to a URL or file path of a
+Set `--service.udp.telemetry.ip-database` to a URL or file path of a
 [MaxMind](https://www.maxmind.com) GeoIP database to label metrics with the
 client's ASN and country. The database is not included with Quilkin and may
 need a licence.
