@@ -572,11 +572,7 @@ async fn process_multiple_changes(
                 version: None,
             })?;
 
-        let mut tx = sqlite_pool::InterruptibleTransaction::new(
-            tx,
-            Some(tx_timeout),
-            "process_multiple_changes",
-        );
+        let mut tx = sqlite_pool::InterruptibleTransaction::new(tx, Some(tx_timeout));
 
         let mut processed = BTreeMap::<ActorId, Vec<_>>::new();
         let mut changesets = Vec::new();
@@ -1197,11 +1193,7 @@ async fn process_fully_buffered_changes(
                     version: Some(version),
                 })?;
 
-            let tx = sqlite_pool::InterruptibleTransaction::new(
-                base_tx,
-                Some(tx_timeout),
-                "process_buffered_changes",
-            );
+            let tx = sqlite_pool::InterruptibleTransaction::new(base_tx, Some(tx_timeout));
 
             tracing::trace!(%actor_id, %version, %last_seq, "Processing buffered changes to crsql_changes");
 
@@ -1558,7 +1550,6 @@ pub fn spawn_buffered_cleanup(
                             let tx = sqlite_pool::InterruptibleTransaction::new(
                                 conn.immediate_transaction()?,
                                 Some(tx_timeout),
-                                "clear_buffered_meta",
                             );
 
                             let mut buf_count = 0;

@@ -586,7 +586,7 @@ fn handle_need(
     // this is a read transaction!
     let tx = conn.transaction()?;
     let timeout = Some(Duration::from_secs(60));
-    let tx = sqlite_pool::InterruptibleTransaction::new(tx, timeout, "handle_need");
+    let tx = sqlite_pool::InterruptibleTransaction::new(tx, timeout);
 
     let mut prepped = tx.prepare_cached(
         "
