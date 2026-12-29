@@ -212,7 +212,7 @@
 <a href=#212 id=212 data-nosnippet>212</a>                .immediate_transaction()
 <a href=#213 id=213 data-nosnippet>213</a>                .map_err(|e| rusqlite_err(e, actor_id))<span class="question-mark">?</span>;
 <a href=#214 id=214 data-nosnippet>214</a>
-<a href=#215 id=215 data-nosnippet>215</a>            <span class="kw">let </span>tx = InterruptibleTransaction::new(tx, timeout, <span class="string">"local_changes"</span>);
+<a href=#215 id=215 data-nosnippet>215</a>            <span class="kw">let </span>tx = InterruptibleTransaction::new(tx, timeout);
 <a href=#216 id=216 data-nosnippet>216</a>
 <a href=#217 id=217 data-nosnippet>217</a>            <span class="kw">let </span>_unused = tx
 <a href=#218 id=218 data-nosnippet>218</a>                .prepare_cached(<span class="string">"SELECT crsql_set_ts(?)"</span>)

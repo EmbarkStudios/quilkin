@@ -586,7 +586,7 @@
 <a href=#586 id=586 data-nosnippet>586</a>    <span class="comment">// this is a read transaction!
 <a href=#587 id=587 data-nosnippet>587</a>    </span><span class="kw">let </span>tx = conn.transaction()<span class="question-mark">?</span>;
 <a href=#588 id=588 data-nosnippet>588</a>    <span class="kw">let </span>timeout = <span class="prelude-val">Some</span>(Duration::from_secs(<span class="number">60</span>));
-<a href=#589 id=589 data-nosnippet>589</a>    <span class="kw">let </span>tx = sqlite_pool::InterruptibleTransaction::new(tx, timeout, <span class="string">"handle_need"</span>);
+<a href=#589 id=589 data-nosnippet>589</a>    <span class="kw">let </span>tx = sqlite_pool::InterruptibleTransaction::new(tx, timeout);
 <a href=#590 id=590 data-nosnippet>590</a>
 <a href=#591 id=591 data-nosnippet>591</a>    <span class="kw">let </span><span class="kw-2">mut </span>prepped = tx.prepare_cached(
 <a href=#592 id=592 data-nosnippet>592</a>        <span class="string">"
