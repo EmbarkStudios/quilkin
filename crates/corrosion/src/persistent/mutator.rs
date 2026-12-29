@@ -212,7 +212,7 @@ impl Transactor {
                 .immediate_transaction()
                 .map_err(|e| rusqlite_err(e, actor_id))?;
 
-            let tx = InterruptibleTransaction::new(tx, timeout, "local_changes");
+            let tx = InterruptibleTransaction::new(tx, timeout);
 
             let _unused = tx
                 .prepare_cached("SELECT crsql_set_ts(?)")
