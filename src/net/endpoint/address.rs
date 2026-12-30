@@ -21,12 +21,11 @@ use std::{
     str::FromStr,
 };
 
-use hickory_resolver::TokioResolver;
-use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 
 pub use quilkin_types::AddressKind;
 
+use super::dns;
 use crate::generated::envoy::config::core::v3::{
     SocketAddress as EnvoySocketAddress, address::Address as EnvoyAddress,
 };
@@ -53,10 +52,6 @@ impl EndpointAddress {
     };
 }
 
-/// Shared with the async path so [`EndpointAddress::to_socket_addr`] can return
-/// resolved addresses without touching the runtime.
-static DNS_CACHE: Lazy<crate::collections::ttl::TtlMap<String, IpAddr>> = Lazy::new(<_>::default);
-
 impl EndpointAddress {
     /// Returns the port for the endpoint address, or `0` if no port
     /// was specified.
@@ -72,60 +67,17 @@ impl EndpointAddress {
     #[inline]
     pub fn to_socket_addr(&self) -> std::io::Result<SocketAddr> {
         let ip = match &self.host {
-            AddressKind::Ip(ip) => SocketAddr::from((*ip, self.port)),
-            AddressKind::Name(name) => {
-                if let Some(ip) = DNS_CACHE.get(name) {
-                    SocketAddr::from((**ip, self.port))
-                } else {
-                    let handle = tokio::runtime::Handle::current();
-                    // block_on panics on a runtime thread; block_in_place hands off
-                    // other tasks so the nested wait is safe.
-                    tokio::task::block_in_place(|| handle.block_on(self.to_socket_addr_async()))?
-                }
-            }
+            AddressKind::Ip(ip) => *ip,
+            AddressKind::Name(name) => dns::resolve(name, self.port)?,
         };
 
-        Ok(ip)
+        Ok(SocketAddr::from((ip, self.port)))
     }
 
     pub async fn to_socket_addr_async(&self) -> std::io::Result<SocketAddr> {
-        static DNS: Lazy<TokioResolver> =
-            Lazy::new(|| TokioResolver::builder_tokio().unwrap().build().unwrap());
-
         let ip = match &self.host {
             AddressKind::Ip(ip) => *ip,
-            AddressKind::Name(name) => {
-                if let Some(ip) = DNS_CACHE.get(name) {
-                    **ip
-                } else {
-                    let lookup_res = DNS.lookup_ip(&**name).await;
-
-                    let ip = match lookup_res {
-                        Ok(lookup) => {
-                            // Prefer v6 addresses
-                            lookup
-                                .iter()
-                                .find(|ip| ip.is_ipv6())
-                                .or_else(|| lookup.iter().next())
-                                .ok_or_else(|| {
-                                    // This should never be hit, hickory-resolver will return an error if there are no records
-                                    // for the query
-                                    std::io::Error::other("no ip address found")
-                                })?
-                        }
-                        Err(err) => {
-                            if err.is_no_records_found() {
-                                return Err(std::io::Error::other("no ip address found"));
-                            } else {
-                                return Err(std::io::Error::other(err));
-                            }
-                        }
-                    };
-
-                    DNS_CACHE.insert(name.clone(), ip);
-                    ip
-                }
-            }
+            AddressKind::Name(name) => dns::resolve_async(name, self.port).await?,
         };
 
         Ok(SocketAddr::from((ip, self.port)))
@@ -441,7 +393,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn to_socket_addr_serves_cached_name_without_blocking() {
         let name = "regression-test-1436-cached.invalid";
-        DNS_CACHE.insert(name.to_string(), IpAddr::V4(Ipv4Addr::new(203, 0, 113, 42)));
+        dns::insert_cached(name.to_string(), IpAddr::V4(Ipv4Addr::new(203, 0, 113, 42)));
 
         let addr = EndpointAddress {
             host: AddressKind::Name(name.into()),
@@ -453,5 +405,36 @@ mod tests {
             socket_addr,
             SocketAddr::from((IpAddr::V4(Ipv4Addr::new(203, 0, 113, 42)), 7000))
         );
+    }
+
+    #[test]
+    fn to_socket_addr_outside_tokio_runtime_does_not_panic() {
+        std::thread::spawn(|| {
+            let localhost = EndpointAddress {
+                host: AddressKind::Name("localhost".into()),
+                port: 7000,
+            };
+            let resolved = localhost.to_socket_addr().unwrap();
+            assert!(resolved.ip().is_loopback());
+            assert_eq!(resolved.port(), 7000);
+
+            let invalid = EndpointAddress {
+                host: AddressKind::Name("no-runtime-test.invalid".into()),
+                port: 7000,
+            };
+            assert!(invalid.to_socket_addr().is_err());
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn to_socket_addr_from_current_thread_runtime_does_not_panic() {
+        let addr = EndpointAddress {
+            host: AddressKind::Name("current-thread-test.invalid".into()),
+            port: 7000,
+        };
+
+        assert!(addr.to_socket_addr().is_err());
     }
 }
